@@ -33,11 +33,13 @@ class CodexPickerTests(unittest.TestCase):
         thread = {"id": "session", "name": "Chat title", "updatedAt": 1800000000, "cwd": "/project"}
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            row = PICKER["write_entry"](directory, 0, thread, False, messages)
+            row, folder, activity_date = PICKER["write_entry"](directory, 0, thread, True, messages)
             preview = (directory / "0").read_text(encoding="utf-8")
 
-        _, title, _, search, _ = row.rstrip("\n").split("\t")
+        _, title, date_label, search, _ = row.rstrip("\n").split("\t")
         self.assertEqual(title, "Chat title")
+        self.assertEqual(folder, "/project")
+        self.assertEqual(date_label, f"{activity_date}  [archived]")
         self.assertEqual(search, "first second third line")
         self.assertIn("Codex\nanswer three", preview)
         self.assertIn("You\nthird\nline", preview)

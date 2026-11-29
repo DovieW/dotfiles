@@ -14,6 +14,7 @@ import tempfile
 
 
 OPENING_USER_MESSAGES = 3
+FIELD_DELIMITER = "--delimiter=\t"
 
 
 def load_chats():
@@ -117,8 +118,7 @@ def preview_text(value):
 
 def write_entry(directory, index, thread, archived, messages):
     date = datetime.fromtimestamp(thread["updatedAt"]).strftime("%Y-%m-%d")
-    if archived:
-        date += "  [archived]"
+    date_label = date + ("  [archived]" if archived else "")
     opening_prompt = thread.get("preview") or ""
     user_text = [text for speaker, text in messages or [] if speaker == "You"]
     if messages is None and opening_prompt:
@@ -128,7 +128,9 @@ def write_entry(directory, index, thread, archived, messages):
         first_prompt = first_prompt[:77] + "…"
     title = single_line(thread.get("name") or "") or first_prompt or "Untitled chat"
 
-    preview = [f"{title}\n{date}\n{single_line(thread['cwd'])}"]
+    preview = [f"{title}\n{date_label}\n{single_line(thread['cwd'])}"]
+    if archived:
+        preview.append("Enter restores this chat and resumes it.")
     if messages is None:
         if opening_prompt:
             preview.append(f"You\n{preview_text(opening_prompt)}")
@@ -142,7 +144,43 @@ def write_entry(directory, index, thread, archived, messages):
     (directory / str(index)).write_text("\n\n".join(preview) + "\n", encoding="utf-8")
 
     search_text = single_line(" ".join(user_text))
-    return "\t".join((thread["id"], title, date, search_text, str(index))) + "\n"
+    row = "\t".join((thread["id"], title, date_label, search_text, str(index))) + "\n"
+    return row, thread["cwd"], date
+
+
+def folder_label(folder):
+    home = str(Path.home())
+    if folder == home or folder.startswith(home + "/"):
+        folder = "~" + folder.removeprefix(home)
+    return single_line(folder)
+
+
+def select_scope(fzf, kind, values, selected, label):
+    rows = "".join(f"{index}\t{label(value)}\n" for index, value in enumerate(values))
+    options = [fzf, "--height=55%", "--layout=reverse", "--multi", FIELD_DELIMITER,
+               "--with-nth=2", "--accept-nth=1", "--expect=alt-r",
+               f"--input-label= Filter by {kind} ", f"--prompt={kind.title()} › ",
+               f"--header=Tab marks · Enter applies · Alt-R all {kind} · Esc back"]
+    marks = [f"pos({index})+select" for index, value in enumerate(values, 1) if value in selected]
+    if marks:
+        options.append("--bind=load:" + "+".join(marks + ["pos(1)", "unbind(load)"]))
+    picked = subprocess.run(options, input=rows, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    if picked.returncode == 130:
+        return selected
+    if picked.returncode not in (0, 1):
+        picked.check_returncode()
+    key, _, ids = picked.stdout.partition("\n")
+    if key == "alt-r":
+        return set()
+    return {values[int(index)] for index in ids.splitlines()} if ids else selected
+
+
+def scope_label(kind, selected, label):
+    if len(selected) == 1:
+        return label(next(iter(selected)))
+    if selected:
+        return f"{len(selected)} {kind}"
+    return f"All {kind}"
 
 
 def pick_chat(threads, query, fzf):
@@ -150,35 +188,54 @@ def pick_chat(threads, query, fzf):
     with tempfile.TemporaryDirectory(prefix="crfzf-") as scratch:
         directory = Path(scratch)
         index_path = directory / "chats.tsv"
-        with index_path.open("w", encoding="utf-8") as index_file:
-            for index, (thread, archived, messages) in enumerate(ordered):
-                index_file.write(write_entry(directory, index, thread, archived, messages))
+        entries = [write_entry(directory, index, *entry) for index, entry in enumerate(ordered)]
+        folders = sorted({folder for _, folder, _ in entries}, key=str.casefold)
+        dates = sorted({date for _, _, date in entries}, reverse=True)
+        selected_folders = set()
+        selected_dates = set()
 
         # fzf cannot match fields hidden by --with-nth. Filter the full rows
         # with fzf, then display only the date and title in the interactive list.
-        delimiter = "--delimiter=\t"
         filter_command = (
             f"FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' {shlex.quote(fzf)} "
-            f"{shlex.quote(delimiter)} --nth=2,4 --filter={{q}} "
+            f"{shlex.quote(FIELD_DELIMITER)} --nth=2,4 --filter={{q}} "
             f"< {shlex.quote(str(index_path))} || test \"$?\" -eq 1"
         )
-        picked = subprocess.run(
-            [fzf, "--height=75%", "--layout=reverse", "--no-multi", "--no-hscroll",
-             "--disabled", "--no-sort", "--with-shell=sh -c", delimiter,
-             "--with-nth={3}  {2}", "--accept-nth=1", "--input-label= Codex chats ",
-             "--prompt=Chat › ", "--preview-label= Opening conversation ",
-             "--preview-window=right,55%,border-left,wrap-word,<45(down,50%,border-top)",
-             f"--preview=cat -- {shlex.quote(scratch)}/{{5}}",
-             "--bind=enter:accept-non-empty,ctrl-/:toggle-preview",
-             "--bind=start,change:reload:" + filter_command,
-             "--header=Enter resumes · Ctrl-/ toggles preview · Archived chats are restored on resume",
-             "--query=" + query],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
-        )
-    if picked.returncode in (1, 130):
-        return None
-    picked.check_returncode()
-    return picked.stdout.strip()
+        options = [fzf, "--height=75%", "--layout=reverse", "--no-multi", "--no-hscroll",
+                   "--disabled", "--no-sort", "--with-shell=sh -c", FIELD_DELIMITER,
+                   "--with-nth={3}  {2}", "--accept-nth=1", "--input-label= Codex chats ",
+                   "--prompt=Chat › ", "--preview-label= Opening conversation ",
+                   "--preview-window=right,55%,border-left,wrap-word,<45(down,50%,border-top)",
+                   f"--preview=cat -- {shlex.quote(scratch)}/{{5}}",
+                   "--bind=enter:accept-non-empty,ctrl-/:toggle-preview",
+                   "--bind=start,change:reload:" + filter_command,
+                   "--expect=alt-p,alt-d", "--print-query",
+                   "--header=Alt-P folders · Alt-D dates · Ctrl-/ preview"]
+        while True:
+            index_path.write_text("".join(
+                row for row, folder, date in entries
+                if (not selected_folders or folder in selected_folders)
+                and (not selected_dates or date in selected_dates)
+            ), encoding="utf-8")
+            folder_scope = scope_label("folders", selected_folders, folder_label)
+            date_scope = scope_label("dates", selected_dates, str)
+            picked = subprocess.run(
+                [*options, f"--list-label= {folder_scope} · {date_scope} ", "--query=" + query],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+            )
+            if picked.returncode == 130:
+                return None
+            # fzf returns 1 for an empty list even when an --expect key was pressed.
+            if picked.returncode not in (0, 1):
+                picked.check_returncode()
+            query, _, selection = picked.stdout.partition("\n")
+            key, _, thread_id = selection.partition("\n")
+            if key == "alt-p":
+                selected_folders = select_scope(fzf, "folders", folders, selected_folders, folder_label)
+            elif key == "alt-d":
+                selected_dates = select_scope(fzf, "dates", dates, selected_dates, str)
+            else:
+                return thread_id.strip() or None
 
 
 def main():
