@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Find a saved Codex chat with fzf and resume the selected session."""
+
+import argparse
+from datetime import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+
+def list_threads():
+    threads = {}
+    with subprocess.Popen(
+        ["codex", "app-server", "--listen", "stdio://"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    ) as server:
+        def request(method, params, request_id=None):
+            message = {"method": method, "params": params}
+            if request_id is not None:
+                message["id"] = request_id
+            server.stdin.write(json.dumps(message) + "\n")
+            server.stdin.flush()
+            if request_id is None:
+                return
+
+            for line in server.stdout:
+                response = json.loads(line)
+                if response.get("id") != request_id:
+                    continue
+                if "error" in response:
+                    raise RuntimeError(f"{method}: {response['error']['message']}")
+                return response["result"]
+            raise RuntimeError(f"Codex app server exited during {method}")
+
+        try:
+            request("initialize", {"clientInfo": {"name": "crfzf", "version": "1.0.0"}}, 0)
+            request("initialized", {})
+            request_id = 0
+            for archived in (False, True):
+                cursor = None
+                while True:
+                    request_id += 1
+                    page = request("thread/list", {
+                        "archived": archived,
+                        "cursor": cursor,
+                        "limit": 100,
+                        "modelProviders": [],
+                        "sourceKinds": ["cli", "vscode", "appServer", "exec", "unknown"],
+                    }, request_id)
+                    for thread in page["data"]:
+                        threads.setdefault(thread["id"], (thread, archived))
+                    cursor = page.get("nextCursor")
+                    if not cursor:
+                        break
+        finally:
+            server.stdin.close()
+    return threads
+
+
+def single_line(value):
+    # Keep chat text in one fzf row and strip terminal control characters.
+    return " ".join("".join(c for c in value if c.isprintable() or c.isspace()).split())
+
+
+def row(thread, archived):
+    date = datetime.fromtimestamp(thread["updatedAt"]).strftime("%Y-%m-%d")
+    prompt = single_line(thread.get("preview") or "")
+    title = single_line(thread.get("name") or "") or prompt or "Untitled chat"
+    label = f"{date}  {'[archived] ' if archived else ''}{title}"
+    return "\t".join((thread["id"], label, single_line(thread["cwd"]),
+                      prompt if prompt != title else ""))
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="crfzf", description=__doc__)
+    parser.add_argument("query", nargs="*", help="initial fzf search query")
+    args = parser.parse_args()
+    for tool in ("codex", "fzf"):
+        if not shutil.which(tool):
+            raise RuntimeError(f"{tool} is required")
+
+    threads = list_threads()
+    if not threads:
+        print("No saved Codex chats found.", file=sys.stderr)
+        return 0
+
+    ordered = sorted(threads.values(), key=lambda entry: entry[0]["updatedAt"], reverse=True)
+    rows = "".join(row(thread, archived) + "\n" for thread, archived in ordered)
+    picked = subprocess.run(
+        ["fzf", "--height=75%", "--layout=reverse", "--no-multi", "--delimiter=\t",
+         "--with-nth=2..", "--input-label= Codex chats ", "--prompt=Chat › ",
+         "--header=Enter resumes the chat and restores it first if archived",
+         "--query=" + " ".join(args.query)],
+        input=rows, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    )
+    if picked.returncode in (1, 130):
+        return 0
+    picked.check_returncode()
+    thread_id = picked.stdout.partition("\t")[0]
+    if thread_id not in threads:
+        raise RuntimeError("fzf returned an invalid chat selection")
+    if threads[thread_id][1]:
+        subprocess.run(["codex", "unarchive", thread_id], check=True)
+    os.execlp("codex", "codex", "resume", thread_id)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"crfzf: {error}")

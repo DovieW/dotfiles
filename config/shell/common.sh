@@ -70,6 +70,8 @@ unset dot_bw_socket
 alias g='git'
 alias c='codex'
 alias cr='codex resume'
+alias crl='codex resume --last'
+alias crfzf='"${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"'
 alias t='tmux'
 alias tls='tmux ls'
 alias ta='tmux attach'
