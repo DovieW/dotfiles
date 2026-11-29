@@ -18,7 +18,8 @@ import xml.etree.ElementTree as ET
 
 POLICIES = Path("/etc/opt/chrome/policies/managed")
 TARGET = "dotfiles-browser-mods.json"
-INSTALL_KEY = "ExtensionInstallForcelist"
+LEGACY_KEY = "ExtensionInstallForcelist"
+INSTALL_KEY = "ExtensionSettings"
 NAMESPACE = "{http://www.google.com/update2/response}"
 RELEASE_ID = "heohbljjdnlklnheaohejlgkakcbfdhe"
 RELEASE_FEED = (
@@ -45,12 +46,9 @@ def check_conflicts(owner, extension_id):
         policy = json.loads(path.read_text())
         if INSTALL_KEY in policy:
             raise ValueError(f"{path.name} already sets {INSTALL_KEY}.")
-        settings = policy.get("ExtensionSettings", {})
-        if extension_id in settings or settings.get("*", {}).get("installation_mode") in {
-            "blocked",
-            "removed",
-        }:
-            raise ValueError(f"{path.name} has overlapping extension settings.")
+        forced = policy.get(LEGACY_KEY, [])
+        if any(entry.split(";", 1)[0] == extension_id for entry in forced):
+            raise ValueError(f"{path.name} already force-installs Browser Mods.")
 
 
 def verify_feed(update_url, extension_id):
@@ -89,25 +87,42 @@ def main():
     check_conflicts(owner, args.id)
 
     target = POLICIES / TARGET
-    policy = {INSTALL_KEY: [f"{args.id};{args.update_url}"]}
+    policy = {
+        INSTALL_KEY: {
+            args.id: {
+                "installation_mode": "normal_installed",
+                "update_url": args.update_url,
+                "override_update_url": True,
+            }
+        }
+    }
+    legacy_policy = {LEGACY_KEY: [f"{args.id};{args.update_url}"]}
+    migrating = False
     if target.is_symlink():
         raise ValueError(f"{target} must be a regular policy file.")
     if target.exists():
         info = target.stat()
         if (
             not stat.S_ISREG(info.st_mode)
-            or json.loads(target.read_text()) != policy
             or info.st_uid != 0
             or info.st_gid != group.gr_gid
             or stat.S_IMODE(info.st_mode) != 0o640
         ):
             raise ValueError(f"{target} already exists with a different value or ownership.")
-        print(f"Policy already configured for {owner.pw_name}.")
-        return 0
+        current = json.loads(target.read_text())
+        if current == policy:
+            print(f"Policy already configured for {owner.pw_name}.")
+            return 0
+        if current != legacy_policy:
+            raise ValueError(f"{target} already exists with a different value.")
+        migrating = True
 
     verify_feed(args.update_url, args.id)
     if args.action == "check":
-        print(f"Feed and policy inputs validated for {owner.pw_name}. Policy is pending.")
+        if migrating:
+            print(f"Feed validated for {owner.pw_name}. Switch to user-disableable installation is pending.")
+        else:
+            print(f"Feed and policy inputs validated for {owner.pw_name}. Policy is pending.")
         return 0
     if not elevated:
         return subprocess.call(["sudo", "--", "/usr/bin/python3", "-I", str(Path(__file__).resolve()), *sys.argv[1:]])
@@ -121,9 +136,12 @@ def main():
             handle.write("\n")
             os.fchown(handle.fileno(), 0, group.gr_gid)
             os.fchmod(handle.fileno(), 0o640)
-        os.link(temp, target)
+        if migrating:
+            os.replace(temp, target)
+        else:
+            os.link(temp, target)
     finally:
-        temp.unlink()
+        temp.unlink(missing_ok=True)
     print(f"Installed Chrome policy for {owner.pw_name}. Verify in chrome://policy.")
     return 0
 
