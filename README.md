@@ -479,6 +479,7 @@ docs/         architecture, maintenance, migration, and troubleshooting
 
 - [Architecture](docs/architecture.md) — boundaries, providers, profiles, and
   design decisions
+- [NixOS assessment](docs/nixos-assessment.md) — workstation fit, migration costs, and a proposed trial
 - [Maintenance](docs/maintenance.md) — adding packages, saving configuration,
   updating, and rollback
 - [Docker](docs/docker.md) — native Docker Engine on Kubuntu and WSL
