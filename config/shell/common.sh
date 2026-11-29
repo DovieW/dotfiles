@@ -71,7 +71,9 @@ alias g='git'
 alias c='codex'
 alias cr='codex resume'
 alias crl='codex resume --last'
-alias crfzf='"${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"'
+# Resolve the command path now so Zsh syntax highlighting can recognize it.
+# shellcheck disable=SC2139
+alias crfzf="$(printf '%q' "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf")"
 alias t='tmux'
 alias tls='tmux ls'
 alias ta='tmux attach'
