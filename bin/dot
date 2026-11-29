@@ -13607,7 +13607,11 @@ def update_dotfiles_before_run() -> bool:
 
 def main() -> int:
     try:
-        local_commands = {"ai": "ai-customization", "playwright": "playwright-chrome"}
+        local_commands = {
+            "ai": "ai-customization",
+            "browser-mods": "browser-mods-policy",
+            "playwright": "playwright-chrome",
+        }
         if len(sys.argv) > 1 and sys.argv[1] in local_commands:
             script = str(ROOT / "scripts" / local_commands[sys.argv[1]])
             os.execv(script, [script, *sys.argv[2:]])
