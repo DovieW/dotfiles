@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 SKILLS = "https://skills.sh"
@@ -46,6 +46,65 @@ def skill_link(value):
             or not all(PART.fullmatch(part) for part in parts)):
         raise CatalogError("Use a skills.sh link with an owner, repository, and skill name.")
     return parts
+
+
+def github_skill_link(value):
+    url = urlsplit(value)
+    parts = [unquote(part) for part in url.path.strip("/").split("/")]
+    if (not https_url(value) or url.netloc != "github.com" or url.query or len(parts) < 5
+            or not all(PART.fullmatch(part) for part in parts[:2]) or parts[2] not in ("tree", "blob")
+            or not PART.fullmatch(parts[3])
+            or any(not part or part in (".", "..", ".git") or any(c in part for c in "/\\\x00")
+                   or not part.isprintable() for part in parts[4:])):
+        raise CatalogError("Use a skills.sh listing or a GitHub URL to a skill folder or SKILL.md file.")
+    path = Path(*parts[4:])
+    if parts[2] == "tree":
+        path /= "SKILL.md"
+    if path.name != "SKILL.md":
+        raise CatalogError("Select a GitHub folder containing SKILL.md or link directly to SKILL.md.")
+    return "/".join(parts[:2]), parts[3], path
+
+
+def skill_metadata(guide):
+    import yaml
+
+    if guide.is_symlink() or not guide.is_file():
+        raise CatalogError("The selected source does not contain a regular SKILL.md file.")
+    try:
+        with guide.open(encoding="utf-8") as stream:
+            start, separator, header = stream.read(16384).partition("\n")
+        if start != "---" or not separator or "\n---" not in header:
+            raise CatalogError("SKILL.md needs YAML frontmatter with a skill name.")
+        metadata = yaml.safe_load(header.split("\n---", 1)[0])
+    except (UnicodeError, yaml.YAMLError) as error:
+        raise CatalogError("The skill has invalid YAML frontmatter.") from error
+    declared = metadata.get("name") if isinstance(metadata, dict) else None
+    name = declared.rsplit("::", 1)[-1] if isinstance(declared, str) else ""
+    if not PART.fullmatch(name):
+        raise CatalogError("The skill does not declare a usable name.")
+    return name, str(metadata.get("description", ""))
+
+
+def matching_skill(repo, slug):
+    def compact(name):
+        return re.sub(r"[^a-z0-9]", "", name.casefold())
+
+    exact, normalized = [], []
+    for guide in sorted(repo.rglob("SKILL.md")):
+        try:
+            name, _ = skill_metadata(guide)
+        except CatalogError:
+            continue
+        if slug == name or slug == guide.parent.name:
+            exact.append(guide)
+        elif compact(slug) in (compact(name), compact(guide.parent.name)):
+            normalized.append(guide)
+    matches = exact or normalized
+    if len(matches) != 1:
+        detail = "matches more than one skill" if matches else "does not match a skill"
+        raise CatalogError(f"This marketplace listing {detail} at the selected revision. "
+                           "Paste a direct GitHub URL to the skill instead.")
+    return matches[0]
 
 
 def json_request(base, query):
@@ -164,13 +223,20 @@ class Catalog:
 
     def preview(self, catalog, identifier):
         if catalog == "skills":
-            owner, repo, name = skill_link(identifier)
-            source = f"{owner}/{repo}"
-            revision = self.skill_revision(source)
-            pin, files, overview = self.fetch_skill(name, source, revision)
+            if https_url(identifier) and urlsplit(identifier).netloc == "github.com":
+                source, ref, path = github_skill_link(identifier)
+                revision = self.skill_revision(source, ref)
+                name, pin, files, overview = self.fetch_repository_skill(source, revision, path=path)
+                url = f"https://github.com/{source}/blob/{revision}/{quote(pin['path'])}"
+            else:
+                owner, repo, slug = skill_link(identifier)
+                source = f"{owner}/{repo}"
+                revision = self.skill_revision(source)
+                name, pin, files, overview = self.resolve_skill(slug, source, revision)
+                url = f"{SKILLS}/{source}/{slug}"
             scripts = [file for file in files if file.startswith("scripts/") or Path(file).suffix in (".sh", ".py", ".js")]
             return {"name": name, "title": name, "source": source, "description": overview,
-                    "url": f"{SKILLS}/{source}/{name}", "pin": pin,
+                    "url": url, "pin": pin,
                     "details": [f"Revision {revision}", f"{len(files)} files",
                                 *([f"Bundled scripts: {', '.join(scripts)}"] if scripts else []), *files]}
         if catalog == "mcp":
@@ -201,12 +267,17 @@ class Catalog:
                 "url": plugin_link(interface, plugin.get("shareUrl")), "details": parts,
                 "installed": summary.get("installed", False)}
 
-    def skill_revision(self, source):
+    def skill_revision(self, source, ref=None):
         if len(source.split("/")) != 2 or not all(PART.fullmatch(part) for part in source.split("/")):
             raise CatalogError("Invalid skill repository.")
-        output = self.run(["git", "ls-remote", f"https://github.com/{source}.git", "HEAD"],
+        if ref and REF.fullmatch(ref):
+            return ref
+        output = self.run(["git", "ls-remote", "--symref", f"https://github.com/{source}.git", "HEAD"],
                           Path("/"), public_env(self.app.home), 12, "Could not resolve the skill repository.")
-        revision = output.split(maxsplit=1)[0] if output else ""
+        lines = output.splitlines()
+        if ref and f"ref: refs/heads/{ref}\tHEAD" not in lines:
+            raise CatalogError("Use a skill link from the repository's default branch or a full commit SHA.")
+        revision = next((line.split("\t", 1)[0] for line in lines if not line.startswith("ref: ")), "")
         if not REF.fullmatch(revision):
             raise CatalogError("The source did not report a Git commit.")
         return revision
@@ -240,7 +311,63 @@ class Catalog:
                 package.rename(target)
         return executable(target)
 
+    def resolve_skill(self, slug, source, revision):
+        try:
+            return slug, *self.fetch_cli_skill(slug, source, revision)
+        except (CatalogError, subprocess.TimeoutExpired, KeyError):
+            return self.fetch_repository_skill(source, revision, slug=slug)
+
     def fetch_skill(self, name, source, revision):
+        actual, pin, files, overview = self.resolve_skill(name, source, revision)
+        if actual != name:
+            raise CatalogError("The skill changed its declared name. Add it again from its new listing.")
+        return pin, files, overview
+
+    def cache_skill(self, name, source, revision, path, installed):
+        actual, overview = skill_metadata(installed / "SKILL.md")
+        if actual != name:
+            raise CatalogError("The skill's declared name does not match the requested entry.")
+        sha256, files = project_files(installed)
+        destination = self.app.state / "marketplace-skills" / sha256
+        with self.app.locked("marketplace-cache.lock"):
+            if not destination.exists():
+                installed.rename(destination)
+            elif project_files(destination)[0] != sha256:
+                raise CatalogError("A cached skill failed its checksum.")
+        return {"source": source, "revision": revision, "path": path, "sha256": sha256}, files, overview
+
+    def fetch_repository_skill(self, source, revision, *, slug=None, path=None):
+        if len(source.split("/")) != 2 or not all(PART.fullmatch(part) for part in source.split("/")) or not REF.fullmatch(revision):
+            raise CatalogError("Invalid pinned skill source.")
+        cache = self.app.state / "marketplace-skills"
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(dir=cache) as temp:
+            root = Path(temp)
+            repo = root / "repo"
+            repo.mkdir()
+            home = root / "home"
+            home.mkdir()
+            env = public_env(home)
+            self.run(["git", "init", "--quiet"], repo, env, 5, "Could not prepare the skill files.")
+            self.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1",
+                      f"https://github.com/{source}.git", revision], repo, env, 18,
+                     "Could not download the skill's pinned revision from GitHub.")
+            self.run(["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"], repo, env, 10,
+                     "Could not open the skill files at the pinned revision.")
+            actual = self.run(["git", "rev-parse", "HEAD"], repo, env, 5,
+                              "Could not verify the fetched skill revision.").strip()
+            if actual != revision:
+                raise CatalogError("GitHub returned a different skill revision.")
+            shutil.rmtree(repo / ".git")
+            if path is not None and (path.is_absolute() or ".." in path.parts or path.name != "SKILL.md"):
+                raise CatalogError("Invalid pinned skill path.")
+            guide = repo / path if path is not None else matching_skill(repo, slug)
+            if guide.resolve() != guide or not guide.is_file():
+                raise CatalogError("The pinned skill path is missing or contains a link.")
+            name, _ = skill_metadata(guide)
+            return name, *self.cache_skill(name, source, revision, guide.relative_to(repo).as_posix(), guide.parent)
+
+    def fetch_cli_skill(self, name, source, revision):
         cache = self.app.state / "marketplace-skills"
         cache.mkdir(parents=True, exist_ok=True, mode=0o700)
         node = node_path(self.app.home)
@@ -253,37 +380,21 @@ class Catalog:
             home.mkdir()
             env = public_env(home, f"{node.parent}:{os.defpath}")
             self.run([str(node), str(cli), "add", f"{source}@{revision}", "--skill", name,
-                      "--agent", "codex", "--yes", "--copy"], work, env, 50,
+                      "--agent", "codex", "--yes", "--copy"], work, env, 18,
                      "Could not fetch that skill at the selected revision.")
             installed = work / ".agents/skills" / name
             lock = json.loads((work / "skills-lock.json").read_text())["skills"][name]
             if lock.get("commit") != revision or lock.get("source") != source:
                 raise CatalogError("The fetcher did not confirm the requested skill revision.")
-            sha256, files = project_files(installed)
-            pin = {"source": source, "revision": revision, "path": lock["skillPath"], "sha256": sha256}
-            import yaml
-
-            with (installed / "SKILL.md").open() as stream:
-                header = stream.read(16384).split("\n---", 1)[0].removeprefix("---\n")
-            metadata = yaml.safe_load(header)
-            if not isinstance(metadata, dict) or metadata.get("name") != name:
-                raise CatalogError("The skill's declared name does not match the marketplace entry.")
-            overview = str(metadata.get("description", ""))
-            destination = cache / sha256
-            with self.app.locked("marketplace-cache.lock"):
-                if not destination.exists():
-                    installed.rename(destination)
-                elif project_files(destination)[0] != sha256:
-                    raise CatalogError("A cached skill failed its checksum.")
-            return pin, files, overview
+            return self.cache_skill(name, source, revision, lock["skillPath"], installed)
 
     def restore(self, name, pin, check=False):
         path = self.app.state / "marketplace-skills" / pin["sha256"]
         if not path.is_dir():
             if check:
                 raise CatalogError(f"The pinned source for {name} must be fetched before apply.")
-            restored, _, _ = self.fetch_skill(name, pin["source"], pin["revision"])
-            if restored != pin:
+            actual, restored, _, _ = self.fetch_repository_skill(pin["source"], pin["revision"], path=Path(pin["path"]))
+            if actual != name or restored != pin:
                 raise CatalogError(f"The files for {name} differ from the reviewed skill.")
         if project_files(path)[0] != pin["sha256"]:
             raise CatalogError(f"The cached files for {name} failed their checksum.")

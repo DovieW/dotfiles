@@ -1318,6 +1318,33 @@ class Window(QWidget):
         return set().union(*(section.get("skills", {}) for section in
                              (self.draft["shared"], *self.draft["hosts"].values())))
 
+    def add_skill(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Add Skill")
+        dialog.setMinimumWidth(440)
+        layout = QVBoxLayout(dialog)
+        sources = ("Browse Marketplace…", "Add from URL…", "Import a Folder…", "Enable a Dotfiles Skill…")
+        for index, title in enumerate(sources, 1):
+            button = QPushButton(title)
+            button.clicked.connect(lambda _, result=index: dialog.done(result))
+            layout.addWidget(button)
+        cancel = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        cancel.rejected.connect(dialog.reject)
+        layout.addWidget(cancel)
+        source = dialog.exec()
+        if source == 1:
+            self.open_marketplace("skills")
+        elif source == 2:
+            self.open_marketplace("skills", direct_url=True)
+        elif source == 3:
+            self.import_skill()
+        elif source == 4:
+            names = sorted(self.managed_skills() | {path.parent.name for path in SKILL_SOURCE.glob("*/SKILL.md")})
+            if names:
+                name, selected = QInputDialog.getItem(self, "Enable skill", "Dotfiles skill", names, editable=False)
+                if selected:
+                    self.stage_policy("skills", name, "automatic")
+
     def import_skill(self):
         selected = QFileDialog.getExistingDirectory(self, "Choose a folder containing SKILL.md")
         if not selected:
@@ -1358,18 +1385,7 @@ class Window(QWidget):
             self.open_marketplace("plugins" if self.active_table() == "Apps" else "skills")
             return
         if group == "skills":
-            sources = ["Browse Marketplace…", "Import a folder…", "Enable a dotfiles skill…"]
-            source, accepted = QInputDialog.getItem(self, "Add skill", "Source", sources, editable=False)
-            if accepted and source == sources[0]:
-                self.open_marketplace("skills")
-            elif accepted and source == sources[1]:
-                self.import_skill()
-            elif accepted:
-                names = sorted(self.managed_skills() | {path.parent.name for path in SKILL_SOURCE.glob("*/SKILL.md")})
-                if names:
-                    name, selected = QInputDialog.getItem(self, "Enable skill", "Dotfiles skill", names, editable=False)
-                    if selected:
-                        self.stage_policy(group, name, "automatic")
+            self.add_skill()
             return
         if group in ("mcp", "plugins"):
             sources = ["Browse Marketplace…", "Add manually…"]
@@ -1415,11 +1431,11 @@ class Window(QWidget):
         if ok:
             self.submit_entry("add", group, name.strip(), value)
 
-    def open_marketplace(self, group):
+    def open_marketplace(self, group, direct_url=False):
         from marketplace_window import MarketplaceWindow
 
         peer = self.target not in ("shared", self.data["profile"])
-        dialog = MarketplaceWindow(self, group, ComboBox, BACKEND, peer)
+        dialog = MarketplaceWindow(self, group, ComboBox, BACKEND, peer, direct_url=direct_url)
         dialog.exec()
 
     def open_updates(self):

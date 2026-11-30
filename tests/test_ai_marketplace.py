@@ -37,6 +37,32 @@ class MarketplaceTest(unittest.TestCase):
             with self.assertRaises(market["CatalogError"]):
                 market["project_files"](folder)
 
+    def test_github_skill_link_resolves_to_one_guide(self):
+        parse = market["github_skill_link"]
+        base = "https://github.com/example/skills"
+        expected = ("example/skills", "main", Path("nested/hello/SKILL.md"))
+        self.assertEqual(parse(base + "/tree/main/nested/hello"), expected)
+        self.assertEqual(parse(base + "/blob/main/nested/hello/SKILL.md"), expected)
+        for url in (base + "/tree/main/%2e%2e/hello", base + "/blob/main/README.md",
+                    base + "/tree/main/nested/%2Fetc", base + "/tree/main/.git",
+                    "https://github.com.example.com/example/skills/tree/main/nested"):
+            with self.subTest(url=url), self.assertRaises(market["CatalogError"]):
+                parse(url)
+
+    def test_listing_slug_can_resolve_a_namespaced_skill_but_never_an_ambiguous_match(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            guide = repo / "plugin/skills/react-components/SKILL.md"
+            guide.parent.mkdir(parents=True)
+            guide.write_text("---\nname: stitch::react-components\ndescription: React UI\n---\n", encoding="utf-8")
+            self.assertEqual(market["matching_skill"](repo, "reactcomponents"), guide)
+            self.assertEqual(market["skill_metadata"](guide), ("react-components", "React UI"))
+            second = repo / "other/react-components/SKILL.md"
+            second.parent.mkdir(parents=True)
+            second.write_bytes(guide.read_bytes())
+            with self.assertRaisesRegex(market["CatalogError"], "more than one skill"):
+                market["matching_skill"](repo, "reactcomponents")
+
     def test_prefers_npm_to_pypi_and_keeps_credential_values_out(self):
         package = {"version": "1.2.3", "identifier": "harmless-mcp", "transport": {"type": "stdio"}}
         choices = market["mcp_choices"]({"name": "example.test/server",

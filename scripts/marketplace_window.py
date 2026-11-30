@@ -4,7 +4,7 @@ from pathlib import Path
 import shlex
 from urllib.parse import urlsplit
 
-from PyQt6.QtCore import QProcess, Qt
+from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtWidgets import (
     QCheckBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
@@ -29,12 +29,13 @@ def open_chrome(url):
 
 
 class MarketplaceWindow(QDialog):
-    def __init__(self, window, catalog, combo_type, backend, peer):
+    def __init__(self, window, catalog, combo_type, backend, peer, direct_url=False):
         super().__init__(window)
-        self.setWindowTitle("Marketplace")
-        self.resize(850, 550)
+        self.setWindowTitle("Add Skill from URL" if direct_url else "Marketplace")
+        self.resize(680 if direct_url else 850, 550)
         self.backend = backend
         self.peer = peer
+        self.direct_url = direct_url
         self.stage_item = window.stage_marketplace
         self.skill_link_parents = window.skill_link_parents
         self.results = []
@@ -42,9 +43,14 @@ class MarketplaceWindow(QDialog):
         self.loaded_query = ""
         self.preview = None
         self.request = None
+        self.pending_url = ""
+        self.request_timed_out = False
         self.process = QProcess(self)
         self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.process_failed)
+        self.timeout = QTimer(self)
+        self.timeout.setSingleShot(True)
+        self.timeout.timeout.connect(self.request_timeout)
 
         self.source = combo_type()
         for key, (name, _) in SOURCES.items():
@@ -52,9 +58,9 @@ class MarketplaceWindow(QDialog):
         self.source.setCurrentIndex(self.source.findData(catalog))
         self.source.currentIndexChanged.connect(self.reset_catalog)
         self.query = QLineEdit()
-        self.query.setPlaceholderText("Search marketplace")
+        self.query.setPlaceholderText("Paste a skills.sh or GitHub skill URL" if direct_url else "Search marketplace")
         self.query.returnPressed.connect(self.search)
-        self.go = QPushButton("Search")
+        self.go = QPushButton("Preview URL" if direct_url else "Search")
         self.go.clicked.connect(self.search)
         self.paste = QPushButton("Paste skill link…")
         self.paste.clicked.connect(self.paste_link)
@@ -74,7 +80,9 @@ class MarketplaceWindow(QDialog):
         self.inspect.clicked.connect(self.load_preview)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
-        self.details.setPlaceholderText("Select an item to preview.")
+        self.details.setPlaceholderText(
+            "Enter a skill URL to preview its description and files." if direct_url
+            else "Select an item and click Preview to see its details.")
         self.methods = combo_type()
         self.methods.currentIndexChanged.connect(self.show_preview)
         self.methods.hide()
@@ -125,6 +133,11 @@ class MarketplaceWindow(QDialog):
         layout.addWidget(self.status)
         layout.addLayout(footer)
         self.status.setToolTip("Changes install when you choose Apply & Sync in AI Customization.")
+        if direct_url:
+            for widget in (self.source, self.paste, left, self.inspect):
+                widget.hide()
+            self.query.setFocus()
+            self.query.textChanged.connect(self.clear_preview)
         if self.catalog != "skills":
             self.search()
 
@@ -142,6 +155,7 @@ class MarketplaceWindow(QDialog):
 
     def clear_preview(self):
         self.preview = None
+        self.pending_url = ""
         self.details.clear()
         self.methods.hide()
         self.mode.hide()
@@ -154,6 +168,9 @@ class MarketplaceWindow(QDialog):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             return
         query = self.query.text().strip()
+        if self.direct_url:
+            self.preview_link(query)
+            return
         if self.catalog == "skills" and len(query) < 2:
             self.status.setText("Search with at least two characters or paste a skills.sh link.")
             return
@@ -166,9 +183,19 @@ class MarketplaceWindow(QDialog):
         self.call({"action": "search", "query": self.loaded_query, "cursor": self.cursor if append else None})
 
     def paste_link(self):
-        link, accepted = QInputDialog.getText(self, "Preview a skill", "skills.sh link")
-        if accepted and link.strip():
-            self.call({"action": "preview", "id": link.strip()})
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Preview a Skill URL")
+        dialog.setLabelText("skills.sh listing or GitHub skill URL")
+        dialog.setMinimumWidth(525)
+        if dialog.exec():
+            self.preview_link(dialog.textValue())
+
+    def preview_link(self, link):
+        link = link.strip()
+        if not link:
+            self.status.setText("Enter a skill URL to preview.")
+            return
+        self.call({"action": "preview", "id": link})
 
     def select(self, row):
         self.clear_preview()
@@ -183,8 +210,15 @@ class MarketplaceWindow(QDialog):
         if self.process.state() != QProcess.ProcessState.NotRunning:
             return
         self.request = request["action"]
+        self.request_timed_out = False
+        if self.request == "preview":
+            self.clear_preview()
+            identifier = request["id"]
+            self.pending_url = identifier if isinstance(identifier, str) and https_url(identifier) else ""
+            self.details.setPlainText("Preparing preview…")
         self.stage.setEnabled(False)
         self.source.setEnabled(False)
+        self.query.setEnabled(False)
         self.items.setEnabled(False)
         self.go.setEnabled(False)
         self.paste.setEnabled(False)
@@ -195,9 +229,13 @@ class MarketplaceWindow(QDialog):
         self.process.write(json.dumps({**request, "catalog": self.catalog,
                                       "peer": self.peer and self.catalog == "plugins"}).encode())
         self.process.closeWriteChannel()
+        slow_request = self.peer or (self.catalog == "skills" and self.request == "preview")
+        self.timeout.start(105000 if slow_request else 30000)
 
     def ready(self):
+        self.timeout.stop()
         self.source.setEnabled(True)
+        self.query.setEnabled(True)
         self.items.setEnabled(True)
         self.go.setEnabled(True)
         self.paste.setEnabled(True)
@@ -207,18 +245,31 @@ class MarketplaceWindow(QDialog):
     def process_failed(self, _error):
         if self.process.state() == QProcess.ProcessState.NotRunning:
             self.ready()
-            self.status.setText("Could not start marketplace discovery.")
+            if not self.request_timed_out:
+                self.show_error("Could not start marketplace discovery.")
+
+    def request_timeout(self):
+        self.request_timed_out = True
+        self.process.kill()
+        self.show_error("The marketplace timed out. Try again or open the source in Chrome.")
+
+    def show_error(self, message):
+        self.status.setText(message)
+        if self.request == "preview":
+            self.details.setPlainText(message)
 
     def finished(self, code, _status):
         self.ready()
+        if self.request_timed_out:
+            return
         if code:
-            self.status.setText(bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
-                                or "The marketplace is unavailable.")
+            self.show_error(bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
+                            or "The marketplace is unavailable.")
             return
         try:
             result = json.loads(bytes(self.process.readAllStandardOutput()))
         except ValueError:
-            self.status.setText("The marketplace returned an invalid response.")
+            self.show_error("The marketplace returned an invalid response.")
             return
         if self.request == "search":
             self.cursor = result.get("cursor")
@@ -280,7 +331,8 @@ class MarketplaceWindow(QDialog):
 
     def open_details(self):
         row = self.items.currentRow()
-        url = (self.preview or (self.results[row] if row >= 0 else {})).get("url") or SOURCES[self.catalog][1]
+        selected = self.results[row] if row >= 0 else {}
+        url = (self.preview or {}).get("url") or self.pending_url or selected.get("url") or SOURCES[self.catalog][1]
         parsed = urlsplit(url)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
             return

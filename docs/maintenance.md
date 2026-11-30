@@ -1089,7 +1089,9 @@ Use **Add → Browse Marketplace** for skills.sh, the Official MCP Registry,
 and the marketplaces configured in Codex. Choose an item and **Preview**,
 use **Open in Chrome** for its listing, then **Stage install**. Apply & Sync
 installs on the selected computers and reports failures by computer. A
-skills.sh link can also be pasted directly in the browser.
+Skills also has **Add from URL**. Paste a skills.sh listing or a GitHub
+link to the skill folder or its `SKILL.md`, then preview and stage it.
+GitHub links can point to the repository's default branch or a full commit SHA.
 
 **Check for updates** uses the current edit scope. It compares installed
 skills.sh pins, MCP Registry registrations with a recorded source, and
