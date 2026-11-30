@@ -15,7 +15,7 @@ from PyQt6.QtGui import QDesktopServices, QIcon, QWheelEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView, QAbstractScrollArea, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHeaderView, QHBoxLayout,
     QInputDialog, QLabel, QMenu, QMessageBox,
-    QPlainTextEdit, QLineEdit, QPushButton, QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem,
+    QPlainTextEdit, QLineEdit, QProgressBar, QPushButton, QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget, QWidgetAction,
 )
 
@@ -180,6 +180,9 @@ class Window(QWidget):
         self.process = QProcess(self)
         self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(self.process_error)
+        self.process.readyReadStandardError.connect(self.read_process_messages)
+        self.process_messages = b""
+        self.process_errors = []
         self.scope = ComboBox()
         self.scope.addItems(SCOPES)
         self.scope.currentTextChanged.connect(self.render)
@@ -226,7 +229,14 @@ class Window(QWidget):
         self.context_report = ContextReport(ComboBox)
         self.tabs.addTab(self.context_report, "Context")
         self.info = QLabel("Loading Codex customization…")
+        self.info.setTextFormat(Qt.TextFormat.PlainText)
         self.info.setWordWrap(True)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedWidth(100)
+        self.progress.setAccessibleName("Operation in progress")
+        self.progress.hide()
         self.context_stamp = QLabel()
         self.context_stamp.setTextFormat(Qt.TextFormat.PlainText)
         self.files = QLabel()
@@ -264,27 +274,32 @@ class Window(QWidget):
         self.tools_button.clicked.connect(self.open_integration_tools)
         self.context_button = QPushButton("Measure context…")
         self.context_button.clicked.connect(self.measure_context)
-        header = QHBoxLayout()
+        self.header = QWidget()
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(0, 0, 0, 0)
         header.addWidget(QLabel("Edit scope"))
         header.addWidget(self.scope)
         header.addStretch()
         header.addWidget(self.machine)
         header.addWidget(self.check_updates)
-        footer = QHBoxLayout()
+        self.footer = QWidget()
+        footer = QHBoxLayout(self.footer)
+        footer.setContentsMargins(0, 0, 0, 0)
         for button in (self.preview, self.reload, self.adopt, self.restore, self.discard,
                        self.add_entry, self.remove_entry, self.tools_button, self.context_button):
             footer.addWidget(button)
         footer.addStretch()
         footer.addWidget(self.apply)
         status = QHBoxLayout()
+        status.addWidget(self.progress)
         status.addWidget(self.info, 1)
         status.addWidget(self.context_stamp)
         status.addWidget(self.files, 1)
         layout = QVBoxLayout(self)
-        layout.addLayout(header)
+        layout.addWidget(self.header)
         layout.addWidget(self.tabs)
         layout.addLayout(status)
-        layout.addLayout(footer)
+        layout.addWidget(self.footer)
         self.update_entry_controls()
         self.read()
 
@@ -385,7 +400,7 @@ class Window(QWidget):
     def context_failure(self, message):
         self.context_button.setEnabled(True)
         self.context_button.setText("Measure context…")
-        self.info.setText(message)
+        self.context_button.setToolTip(message)
         self.refresh_context_report(message)
         if not self.context_result:
             self.instructions_context.setText("Context size · Unavailable")
@@ -415,7 +430,6 @@ class Window(QWidget):
         self.context_result = result
         self.refresh_context_cells()
         self.update_context_summary()
-        self.info.setText(f"Context estimates from {HOST_LABELS[self.context_result['profile']]} · {self.context_result['model']}")
         remote, project, model = self.context_options
         self.cache.save_context(project, model, result)
         self.cache.write("context-selection", {"remote": remote, "project": project, "model": model})
@@ -788,21 +802,49 @@ class Window(QWidget):
 
     def launch(self, action, data=None):
         self.action = action
-        self.setEnabled(False)
+        self.process_messages = b""
+        self.process_errors = []
+        self.set_operation_busy(True)
+        self.info.setText({
+            "publish": "Starting Apply & Sync…",
+            "status": "Refreshing workstation status…" if self.draft is not None else "Loading Codex customization…",
+            "entry": "Applying the selected change…",
+            "discard-draft": "Discarding the pending draft…",
+        }[action])
         if action == "status":
             self.catalog_verified = False
             self.catalog_problem = ""
             self.catalog_generation += 1
             self.context_started = False
             self.context_invalidated = self.context_process.state() != QProcess.ProcessState.NotRunning
-        self.process.start(str(BACKEND), [action])
+        self.process.start(str(BACKEND), [action, "--progress"] if action == "publish" else [action])
         if data is not None:
             self.process.write(json.dumps(data).encode())
         self.process.closeWriteChannel()
 
-    def process_error(self, _):
-        if self.process.state() == QProcess.ProcessState.NotRunning:
-            self.setEnabled(True)
+    def set_operation_busy(self, busy):
+        for widget in (self.header, self.tabs, self.footer):
+            widget.setEnabled(not busy)
+        self.progress.setVisible(busy)
+
+    def read_process_messages(self):
+        self.process_messages += bytes(self.process.readAllStandardError())
+        parts = self.process_messages.split(b"\n")
+        self.process_messages = parts.pop()
+        for line in parts:
+            if self.action == "publish" and line.startswith(b"Progress "):
+                try:
+                    message = json.loads(line.removeprefix(b"Progress "))
+                except ValueError:
+                    message = None
+                if isinstance(message, str):
+                    self.info.setText(message)
+                    continue
+            self.process_errors.append(line)
+
+    def process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.set_operation_busy(False)
             self.info.setText("Could not run the customization backend.")
 
     def read(self):
@@ -813,9 +855,10 @@ class Window(QWidget):
         self.launch("status")
 
     def finished(self, code, _):
-        self.setEnabled(True)
+        self.read_process_messages()
+        self.set_operation_busy(False)
         out = bytes(self.process.readAllStandardOutput()).decode(errors="replace")
-        err = bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
+        err = b"\n".join([*self.process_errors, self.process_messages]).decode(errors="replace").strip()
         if code:
             self.info.setText(err or "The operation failed.")
             if self.action == "publish":
@@ -859,7 +902,6 @@ class Window(QWidget):
                     installs.append(f"{HOST_LABELS[item['profile']]} · {item['name']}: {outcome}")
                 self.removal_feedback = "  ·  ".join(filter(None, [self.removal_feedback, *installs]))
             self.data = None
-            self.info.setText("Refreshing workstation status…")
             self.launch("status")
             return
         if self.entry_feedback and self.draft != self.data["manifest"]:

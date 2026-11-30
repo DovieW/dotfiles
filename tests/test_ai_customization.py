@@ -345,6 +345,7 @@ class CustomizationTest(unittest.TestCase):
             revision = "a" * 40
             pending = app.state / "pending-removals.json"
             pushed = []
+            progress = []
 
             def git(*args, **kwargs):
                 if args[:2] == ("worktree", "add"):
@@ -352,13 +353,15 @@ class CustomizationTest(unittest.TestCase):
                 if args[0] == "push":
                     pushed.append(ai.load(kwargs["cwd"] / ai.REL / ai.PREFS))
                     self.assertFalse(pending.exists())
+                    self.assertGreaterEqual(kwargs["timeout"], 120)
+                    self.assertIn("Git checks", progress[-1])
                 return subprocess.CompletedProcess(args, 0, stdout=revision.encode())
 
             with patch.object(app, "git", side_effect=git), \
                     patch.object(app, "manifest", return_value=self.manifest), \
                     patch.object(app, "apply"), patch.object(app, "edit_scope") as execute, \
                     patch.object(ai, "run", return_value=subprocess.CompletedProcess([], 0)):
-                self.assertEqual(app.publish(draft), revision)
+                self.assertEqual(app.publish(draft, progress.append), revision)
                 execute.assert_not_called()
             self.assertEqual(pushed[0]["shared"]["mcp"], {})
             self.assertEqual({job["request"]["scope"] for job in ai.load(pending)}, {DESKTOP, IDEAPAD})

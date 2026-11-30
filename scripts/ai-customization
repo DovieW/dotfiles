@@ -1607,7 +1607,7 @@ class Customization:
                 self.apply(validate(load(source / PREFS)), source, published)
         return {"revision": ref, "tree": published}
 
-    def publish(self, request):
+    def publish(self, request, progress=lambda _message: None):
         base, desired = validate(request["base"]), validate(request["desired"])
         resolve = request.get("resolve") is True
         reviewed_conflicts = request.get("reviewed_conflicts")
@@ -1622,6 +1622,7 @@ class Customization:
             need(removal["group"] in ENTRY_GROUPS and removal["operation"] == "remove", "Invalid staged removal.")
             removal_profiles(removal["scope"])
         atomic(self.state / "pending.json", encode(request))
+        progress("Checking the latest synced settings…")
         self.git("fetch", "--quiet", "--no-tags", "origin", "master")
         latest = self.manifest()
         candidate = copy.deepcopy(merge(base, desired, latest))
@@ -1644,11 +1645,20 @@ class Customization:
                                cwd=work, env=self.git_env, timeout=30)
                     need(scan.returncode == 0, "The draft failed secret scanning.")
                 if local_changed or resolve:
+                    progress("Applying local settings and installing skills…")
                     self.apply(candidate, source, "pending", resolve=resolve, deferred_skills=deferred_skills,
                                reviewed_conflicts=reviewed_conflicts)
                 if candidate != latest:
+                    progress("Signing the changes…")
                     self.git("-c", "commit.gpgsign=true", "commit", "-m", "Update AI customization", cwd=work)
-                    self.git("push", "origin", "HEAD:refs/heads/master", cwd=work, timeout=45)
+                    progress("Running Git checks and publishing changes…")
+                    try:
+                        push = self.git("push", "origin", "HEAD:refs/heads/master", cwd=work,
+                                        fail=False, timeout=300)
+                    except subprocess.TimeoutExpired as error:
+                        raise Error("Publishing timed out while running Git checks or pushing.") from error
+                    need(b"Push blocked: validation failed" not in (push.stderr or b""), "Git checks blocked publication.")
+                    need(push.returncode == 0, "Git push failed. Check connectivity or retry after syncing.")
                 revision = self.git("rev-parse", "HEAD", cwd=work).stdout.decode().strip()
                 tree = self.git("rev-parse", f"HEAD:{REL}", cwd=work).stdout.decode().strip()
                 if local_changed or resolve:
@@ -1782,7 +1792,13 @@ def main():
     parser.add_argument("--project")
     parser.add_argument("--model")
     parser.add_argument("--json", action="store_true", help="Emit JSON (the default for status and sync).")
+    parser.add_argument("--progress", action="store_true", help="Report Apply & Sync stages on stderr.")
     args = parser.parse_args()
+
+    def progress(message):
+        if args.progress:
+            print("Progress " + json.dumps(message, ensure_ascii=False), file=sys.stderr, flush=True)
+
     try:
         app = Customization(args.profile)
         if args.action == "status":
@@ -1853,6 +1869,8 @@ def main():
             print("{}")
         else:
             published = None
+            if args.action == "publish":
+                progress("Waiting for the local settings lock…")
             with app.locked():
                 if args.action in ("apply", "install"):
                     tree = app.git("rev-parse", f"HEAD:{REL}", fail=False).stdout.decode().strip()
@@ -1862,10 +1880,12 @@ def main():
                 elif args.action == "sync":
                     print(encode(app.sync(args.revision)), end="")
                 elif args.action == "publish":
-                    published = app.publish(json.load(sys.stdin))
+                    published = app.publish(json.load(sys.stdin), progress)
             if published:
+                progress("Finishing staged removals and installs…")
                 results = app.finish_removals()
                 installed = app.finish_entries("installs")
+                progress("Waiting for the other computer to confirm the sync…")
                 print(encode({**app.notify_peer(published), "removals": results, "installs": installed}), end="")
             elif args.action == "sync" and not args.revision:
                 peer = load(app.state / "peer.json", {})
