@@ -673,6 +673,11 @@ preferences, validates the complete repository, and commits and pushes only
 the panel manifest.
 
 Running tasks, including Ghostty, are filtered to the current virtual desktop.
+Middle-click sends a normal close request to an app on the taskbar. If a
+window stops responding, KWin offers to terminate it after two seconds.
+For a responsive app with a blocking dialog, close the dialog before
+closing the main window.
+
 An application belongs to every taskbar only when an explicit KWin
 all-desktops rule opts it into that behavior.
 

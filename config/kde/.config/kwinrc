@@ -62,6 +62,7 @@ TopLeft=None
 TopRight=None
 
 [Windows]
+KillPingTimeout=2000
 BorderlessMaximizedWindows=true
 ElectricBorderAllScreenCorner=false
 ElectricBorderCooldown=50
