@@ -2645,8 +2645,13 @@ def apply_direct(
                     ROOT / "config/systemd/user/dot-herdr-recovery.service",
                     Path.home() / ".config/systemd/user/dot-herdr-recovery.service",
                 ))
+                changes += int(link_file(
+                    ROOT / "config/systemd/user/dot-herdr-server.service",
+                    Path.home() / ".config/systemd/user/dot-herdr-server.service",
+                ))
                 run(["systemctl", "--user", "daemon-reload"])
-                run(["systemctl", "--user", "enable", "dot-herdr-recovery.service"])
+                run(["systemctl", "--user", "enable", "dot-herdr-recovery.service",
+                     "dot-herdr-server.service"])
                 # Only this managed, read-only observer restarts; Herdr and its agents stay live.
                 run(["systemctl", "--user", "restart", "dot-herdr-recovery.service"])
             if features.get("codex_remote_control"):
