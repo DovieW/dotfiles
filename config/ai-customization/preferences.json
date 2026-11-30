@@ -11,11 +11,20 @@
     },
     "skills": {
       "chrome-toolkit": "automatic",
-      "dovie-android-control": "manual"
+      "dovie-android-control": "manual",
+      "modern-web-guidance": "automatic"
     },
     "mcp": {},
     "plugins": {},
-    "plugin_mcp": {}
+    "plugin_mcp": {},
+    "skill_pins": {
+      "modern-web-guidance": {
+        "source": "googlechrome/modern-web-guidance",
+        "revision": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+        "path": "skills/modern-web-guidance/SKILL.md",
+        "sha256": "1c188faf7472572017e9816e11f57e32f719f77a8cce75b453ca49b7836b0568"
+      }
+    }
   },
   "hosts": {
     "kubuntu-desktop": {
