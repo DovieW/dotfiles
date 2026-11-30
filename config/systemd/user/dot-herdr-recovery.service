@@ -1,8 +1,9 @@
 [Unit]
-Description=Remember closed Herdr workspaces for Ctrl-Shift-T recovery
+Description=Recover Herdr workspaces and Codex chats
 
 [Service]
 Type=simple
+Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/.local/bin/dot-herdr-workspace watch
 Restart=on-failure
 RestartSec=3
