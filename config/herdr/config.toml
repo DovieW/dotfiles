@@ -81,13 +81,6 @@ description = "insert a command from navi"
 width = "80%"
 height = "70%"
 
-# Mark the current local Codex draft for the Browser Mods screenshot shortcut.
-[[keys.command]]
-key = "prefix+shift+i"
-type = "shell"
-command = 'HERDR_PANE_ID="$HERDR_ACTIVE_PANE_ID" ~/.local/lib/browser-mods/browser-mods-helper remember-codex'
-description = "remember this Codex draft for a browser screenshot"
-
 [ui]
 confirm_close = false
 mouse_capture = true
