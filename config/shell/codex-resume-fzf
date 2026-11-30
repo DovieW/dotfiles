@@ -49,7 +49,7 @@ def load_chats():
             raise RuntimeError(f"Codex app server exited during {method}")
 
         try:
-            request("initialize", {"clientInfo": {"name": "crfzf", "version": "1.0.0"}})
+            request("initialize", {"clientInfo": {"name": "crf", "version": "1.0.0"}})
             request("initialized", {}, notification=True)
             for archived in (False, True):
                 cursor = None
@@ -185,7 +185,7 @@ def scope_label(kind, selected, label):
 
 def pick_chat(threads, query, fzf):
     ordered = sorted(threads.values(), key=lambda entry: entry[0]["updatedAt"], reverse=True)
-    with tempfile.TemporaryDirectory(prefix="crfzf-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="crf-") as scratch:
         directory = Path(scratch)
         index_path = directory / "chats.tsv"
         entries = [write_entry(directory, index, *entry) for index, entry in enumerate(ordered)]
@@ -239,7 +239,7 @@ def pick_chat(threads, query, fzf):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="crfzf", description=__doc__)
+    parser = argparse.ArgumentParser(prog="crf", description=__doc__)
     parser.add_argument("--shell-selection", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("query", nargs="*", help="initial fzf search query")
     args = parser.parse_args()
@@ -279,4 +279,4 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"crfzf: {error}")
+        sys.exit(f"crf: {error}")

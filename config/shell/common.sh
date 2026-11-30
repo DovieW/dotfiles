@@ -72,7 +72,8 @@ alias c='codex'
 alias cr='codex resume'
 alias crl='codex resume --last'
 unalias crfzf 2>/dev/null || :
-crfzf() {
+unset -f crfzf 2>/dev/null || :
+crf() {
   local picker selection thread_id archived folder
   picker="${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"
   case "${1:-}" in
