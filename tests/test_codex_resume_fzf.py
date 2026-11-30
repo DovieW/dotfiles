@@ -1,5 +1,8 @@
 from pathlib import Path
 import runpy
+import shlex
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
@@ -9,6 +12,27 @@ PICKER = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/shell/
 
 
 class CodexPickerTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("fzf"), "fzf is required")
+    def test_title_matches_rank_above_opening_message_matches(self):
+        rows = [
+            "body\tOther chat\t2026-11-30\tkolboo\t0",
+            "long\tInstall latest kolboo version\t2026-10-11\trelease\t1",
+            "title\tKolboo\t2026-11-29\tbug report\t2",
+        ]
+        with TemporaryDirectory() as scratch:
+            index = Path(scratch) / "chats.tsv"
+            index.write_text("\n".join(rows) + "\n", encoding="utf-8")
+            binding = PICKER["ranked_filter_command"](shutil.which("fzf"), index)
+
+            def search(query):
+                output = subprocess.check_output(["sh", "-c", binding.replace("{q}", shlex.quote(query))], text=True)
+                return [line.split("\t", 1)[0] for line in output.splitlines()]
+
+            self.assertEqual(search("kolboo"), ["title", "long", "body"])
+            self.assertEqual(search("kolboo report"), ["title"])
+            self.assertEqual(search(""), ["body", "long", "title"])
+            self.assertEqual(search("zzzz"), [])
+
     def test_only_first_three_user_messages_are_searchable(self):
         def user(text):
             return {"type": "userMessage", "content": [{"type": "text", "text": text}]}

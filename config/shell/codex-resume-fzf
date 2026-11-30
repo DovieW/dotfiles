@@ -183,6 +183,20 @@ def scope_label(kind, selected, label):
     return f"All {kind}"
 
 
+def ranked_filter_command(fzf, index_path):
+    # fzf ranks fields together. Search titles first, then add matches that
+    # also need opening-message text, including queries spanning both fields.
+    command = f"{shlex.quote(fzf)} {shlex.quote(FIELD_DELIMITER)}"
+    return (
+        "export FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=''; query={q}; "
+        f"index={shlex.quote(str(index_path))}; "
+        'if [ -z "$query" ]; then cat -- "$index"; else '
+        f'{{ {command} --nth=2 --filter="$query" < "$index"; '
+        f'{command} --nth=2,4 --filter="$query" < "$index"; }} '
+        r"""| awk -F '\t' '!seen[$1]++'; fi"""
+    )
+
+
 def pick_chat(threads, query, fzf):
     ordered = sorted(threads.values(), key=lambda entry: entry[0]["updatedAt"], reverse=True)
     with tempfile.TemporaryDirectory(prefix="crf-") as scratch:
@@ -196,11 +210,7 @@ def pick_chat(threads, query, fzf):
 
         # fzf cannot match fields hidden by --with-nth. Filter the full rows
         # with fzf, then display only the date and title in the interactive list.
-        filter_command = (
-            f"FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' {shlex.quote(fzf)} "
-            f"{shlex.quote(FIELD_DELIMITER)} --nth=2,4 --filter={{q}} "
-            f"< {shlex.quote(str(index_path))} || test \"$?\" -eq 1"
-        )
+        filter_command = ranked_filter_command(fzf, index_path)
         options = [fzf, "--height=75%", "--layout=reverse", "--no-multi", "--no-hscroll",
                    "--disabled", "--no-sort", "--with-shell=sh -c", FIELD_DELIMITER,
                    "--with-nth={3}  {2}", "--accept-nth=1", "--input-label= Codex chats ",
