@@ -62,6 +62,17 @@ class Error(Exception):
     pass
 
 
+class LocalSettingsConflict(Error):
+    def __init__(self, drift, expected):
+        self.conflicts = {key: {"local": value} for key, value in drift.items()}
+        for path, value in tool_values(expected):
+            key = ".".join(path)
+            if key in self.conflicts:
+                self.conflicts[key]["draft"] = value
+        super().__init__("Global AGENTS.override.md takes precedence. Review it first." if "override" in drift
+                         else "Local settings differ. Review them in AI Customization.")
+
+
 def encode(value):
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
@@ -1175,12 +1186,18 @@ class Customization:
             need(self.config()[0] == original, "Codex settings changed during apply. Reload and retry.")
             request("config/batchWrite", params)
 
-    def apply(self, manifest, source, revision, resolve=False, check=False, deferred_skills=()):
+    def apply(self, manifest, source, revision, resolve=False, check=False, deferred_skills=(),
+              reviewed_conflicts=None):
         expected = self.instructions(manifest)
         previous = load(self.state / "applied.json", {})
         status = self.status(manifest)
+        if status["drift"]:
+            conflict = LocalSettingsConflict(status["drift"], expected)
+            if not resolve or (reviewed_conflicts is not None and any(
+                reviewed_conflicts.get(key) != values for key, values in conflict.conflicts.items()
+            )):
+                raise conflict
         need("override" not in status["drift"], "Global AGENTS.override.md takes precedence. Review it first.")
-        need(resolve or not status["drift"], "Local settings differ. Review them in AI Customization.")
         original, raw = self.config()
         changes = []
         for key, wanted in tool_values(expected):
@@ -1593,6 +1610,8 @@ class Customization:
     def publish(self, request):
         base, desired = validate(request["base"]), validate(request["desired"])
         resolve = request.get("resolve") is True
+        reviewed_conflicts = request.get("reviewed_conflicts")
+        need(reviewed_conflicts is None or isinstance(reviewed_conflicts, dict), "Invalid conflict review.")
         removals = request.get("removals", [])
         installs = request.get("installs", [])
         for install in installs:
@@ -1625,7 +1644,8 @@ class Customization:
                                cwd=work, env=self.git_env, timeout=30)
                     need(scan.returncode == 0, "The draft failed secret scanning.")
                 if local_changed or resolve:
-                    self.apply(candidate, source, "pending", resolve=resolve, deferred_skills=deferred_skills)
+                    self.apply(candidate, source, "pending", resolve=resolve, deferred_skills=deferred_skills,
+                               reviewed_conflicts=reviewed_conflicts)
                 if candidate != latest:
                     self.git("-c", "commit.gpgsign=true", "commit", "-m", "Update AI customization", cwd=work)
                     self.git("push", "origin", "HEAD:refs/heads/master", cwd=work, timeout=45)
@@ -1853,6 +1873,8 @@ def main():
                     app.notify_peer(peer["revision"])
         return 0
     except (Error, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        if args.action == "publish" and isinstance(error, LocalSettingsConflict):
+            print(encode({"local_conflicts": error.conflicts}), end="")
         print(f"AI Customization: {error if isinstance(error, Error) else type(error).__name__}",
               file=sys.stderr)
         return 1

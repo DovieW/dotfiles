@@ -149,6 +149,7 @@ class Window(QWidget):
         self.data = None
         self.draft = None
         self.resolve = False
+        self.reviewed_conflicts = None
         self.entry_feedback = None
         self.removals = []
         self.installs = []
@@ -818,7 +819,19 @@ class Window(QWidget):
         if code:
             self.info.setText(err or "The operation failed.")
             if self.action == "publish":
-                self.info.setText(self.info.text() + " Your draft is still available. Apply & Sync retries it.")
+                self.info.setText(self.info.text() + " Your draft is still available.")
+                try:
+                    conflicts = json.loads(out).get("local_conflicts")
+                except ValueError:
+                    conflicts = None
+                if conflicts:
+                    self.resolve = False
+                    self.reviewed_conflicts = None
+                    self.data["drift"] = {key: values["local"] for key, values in conflicts.items()}
+                    self.data["actual_defaults"].update(
+                        {key: values["local"] for key, values in conflicts.items()
+                         if key in self.data["actual_defaults"]})
+                    self.reconcile_publish(conflicts)
             return
         try:
             value = json.loads(out)
@@ -855,9 +868,11 @@ class Window(QWidget):
             self.draft = copy.deepcopy(value["manifest"])
             pending = value.get("pending")
             self.resolve = False
+            self.reviewed_conflicts = None
             if pending:
                 self.draft = pending["desired"]
                 self.resolve = pending.get("resolve", False)
+                self.reviewed_conflicts = pending.get("reviewed_conflicts")
             if not self.entry_feedback:
                 self.removals = pending.get("removals", []) if pending else []
                 self.installs = pending.get("installs", []) if pending else []
@@ -1684,26 +1699,107 @@ class Window(QWidget):
         box.setDetailedText("\n\n".join(text))
         box.exec()
 
+    def local_policy_edits(self, drift):
+        edits = []
+        for key, value in drift.items():
+            if key in self.data["actual_defaults"] and isinstance(value, str) and value:
+                edits.append(("defaults", key, value))
+                continue
+            if not key.endswith(".enabled") or not isinstance(value, bool):
+                return None
+            table, _, name = key[:-len(".enabled")].partition(".")
+            if table == "plugins" and ".mcp_servers." in name:
+                edits.append(("plugin_mcp", name.replace(".mcp_servers.", "/", 1), value))
+            elif table in ("mcp_servers", "plugins", "apps") and name:
+                edits.append(("mcp" if table == "mcp_servers" else table, name, value))
+            else:
+                return None
+        return edits
+
+    def stage_local_policy(self, edits):
+        host = self.draft["hosts"][self.data["profile"]]
+        for group, name, value in edits:
+            host.setdefault(group, {})[name] = value
+
+    def reconcile_publish(self, conflicts):
+        drift = self.data["drift"]
+        edits = self.local_policy_edits(drift)
+        override = "override" in conflicts
+        machine = HOST_LABELS[self.data["profile"]]
+        rows = []
+        for key, values in conflicts.items():
+            local = values["local"]
+            if "draft" in values:
+                local = "Unset" if local is None else label(local)
+                draft = "Use default" if values["draft"] is None else label(values["draft"])
+                rows.append(f"{key}\n  Local · {local}    Draft · {draft}")
+            else:
+                rows.append(str(local))
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Reconcile Local Settings")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Apply & Sync paused. {machine} has local changes. Your draft is saved.")
+        if override:
+            rows.append("Review AGENTS.override.md before retrying.")
+        if len(rows) <= 8:
+            dialog.setInformativeText("\n\n".join(rows))
+        else:
+            dialog.setDetailedText("\n\n".join(rows))
+        keep = dialog.addButton("Keep Local & Apply", QMessageBox.ButtonRole.AcceptRole) if edits else None
+        if keep is not None:
+            keep.setToolTip(f"Save local settings as {machine} overrides and apply the draft.")
+        apply_draft = None if override else dialog.addButton("Apply Draft Values", QMessageBox.ButtonRole.ActionRole)
+        review = dialog.addButton("Review & Edit", QMessageBox.ButtonRole.ActionRole)
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(review)
+        dialog.setEscapeButton(cancel)
+        dialog.exec()
+        choice = dialog.clickedButton()
+        if choice is review:
+            if override:
+                path = Path(self.data["paths"]["instructions"]).with_name("AGENTS.override.md")
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+            else:
+                self.scope.setCurrentText(machine)
+                first = next(iter(conflicts))
+                plugin_server = first.startswith("plugins.") and ".mcp_servers." in first
+                title = "MCP Servers" if plugin_server else {
+                    "instructions": "Instructions", "mcp_servers": "MCP Servers",
+                    "apps": "Apps", "plugins": "Plugins"}.get(first.partition(".")[0], "Config")
+                self.tabs.setCurrentIndex(next(index for index in range(self.tabs.count())
+                                               if self.tabs.tabText(index) == title))
+                if title == "Config":
+                    self.config_search.clear()
+                    self.config_filter.setCurrentText("Managed")
+                    self.fill_config()
+                    self.config_search.setFocus()
+                elif title == "MCP Servers":
+                    self.server_tabs.setCurrentIndex(int(plugin_server))
+            return
+        if choice is None or choice is cancel:
+            return
+        if keep is not None and choice is keep:
+            self.stage_local_policy(edits)
+            self.render()
+        if choice is keep or choice is apply_draft:
+            self.resolve = True
+            self.reviewed_conflicts = conflicts
+            self.publish()
+
     def adopt_drift(self):
         drift = self.data["drift"]
-        host = self.draft["hosts"][self.data["profile"]]
         if "instructions" in drift:
             QMessageBox.information(self, "Local instructions",
                                     "Copy the private portion of ~/.codex/AGENTS.md to ~/.codex/AGENTS.local.md. "
                                     "Add any shareable text in the Instructions tab before restoring.")
             return
-        for key, value in drift.items():
-            if key in self.data["actual_defaults"] and isinstance(value, str):
-                host.setdefault("defaults", {})[key] = value
-            else:
-                for group, prefix in (("mcp", "mcp_servers."), ("plugins", "plugins.")):
-                    if key.startswith(prefix) and key.endswith(".enabled") and isinstance(value, bool):
-                        name = key[len(prefix):-len(".enabled")]
-                        if ".mcp_servers." in name:
-                            host.setdefault("plugin_mcp", {})[name.replace(".mcp_servers.", "/", 1)] = value
-                        else:
-                            host.setdefault(group, {})[name] = value
+        edits = self.local_policy_edits(drift)
+        if edits is None:
+            QMessageBox.information(self, "Local settings", "Open the local settings to review these changes.")
+            return
+        self.stage_local_policy(edits)
         self.resolve = True
+        self.reviewed_conflicts = None
         self.render()
         self.info.setText("Local settings are in the draft. Apply & Sync publishes them for this computer.")
 
@@ -1711,6 +1807,7 @@ class Window(QWidget):
         if QMessageBox.question(self, "Restore synced values?",
                                 "Apply the displayed synced settings over the identified local changes?") == QMessageBox.StandardButton.Yes:
             self.resolve = True
+            self.reviewed_conflicts = None
             self.info.setText("Restore selected. Choose Apply & Sync to confirm.")
 
     def discard_pending(self):
@@ -1740,7 +1837,8 @@ class Window(QWidget):
                         return
             self.launch("publish", {
                 "base": base,
-                "desired": self.draft, "resolve": self.resolve, "removals": self.removals,
+                "desired": self.draft, "resolve": self.resolve, "reviewed_conflicts": self.reviewed_conflicts,
+                "removals": self.removals,
                 "installs": self.installs,
             })
 

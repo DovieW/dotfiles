@@ -237,9 +237,16 @@ class CustomizationTest(unittest.TestCase):
             self.assertTrue(app.skill_target("dovie-android-control"))
             app.write_config(text, [(("model_reasoning_effort",), "high")])
             self.assertEqual(app.status(self.manifest)["drift"]["model_reasoning_effort"], "high")
-            with self.assertRaisesRegex(ai.Error, "Local settings"):
+            with self.assertRaisesRegex(ai.LocalSettingsConflict, "Local settings") as pause:
                 app.apply(self.manifest, SOURCE, "local")
-            app.apply(self.manifest, SOURCE, "local", resolve=True)
+            reviewed = pause.exception.conflicts
+            target = ai.effective(self.manifest, DESKTOP)["defaults"]["model_reasoning_effort"]
+            self.assertEqual(reviewed, {"model_reasoning_effort": {"local": "high", "draft": target}})
+            app.write_config(app.config()[0], [(("model_reasoning_effort",), "low")])
+            with self.assertRaises(ai.LocalSettingsConflict) as changed:
+                app.apply(self.manifest, SOURCE, "local", resolve=True, reviewed_conflicts=reviewed)
+            self.assertEqual(app.config()[1]["model_reasoning_effort"], "low")
+            app.apply(self.manifest, SOURCE, "local", resolve=True, reviewed_conflicts=changed.exception.conflicts)
             self.assertEqual(app.status(self.manifest)["drift"], {})
 
     def test_scoped_mutation_reports_both_hosts(self):
