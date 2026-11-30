@@ -1,11 +1,13 @@
 [Unit]
 Description=Start the default Herdr server from the Plasma session
 After=graphical-session-pre.target
+PartOf=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=exec
 Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/usr/local/bin:/usr/bin:/bin
+ExecCondition=/bin/sh -c 'test -S "$$XDG_RUNTIME_DIR/$$WAYLAND_DISPLAY"'
 ExecCondition=/bin/sh -c '! /home/linuxbrew/.linuxbrew/bin/herdr status server --json | /usr/bin/jq -e ".running == true" >/dev/null'
 ExecStart=/home/linuxbrew/.linuxbrew/bin/herdr server
 KillMode=mixed

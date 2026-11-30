@@ -1,0 +1,55 @@
+#!/bin/sh
+# Keep the default session on the graphical service, including SSH bridge startup.
+set -eu
+
+binary=/home/linuxbrew/.linuxbrew/bin/herdr
+unit=dot-herdr-server.service
+
+default_session=1
+case "${HERDR_CONFIG_PATH:-}" in
+  '') ;;
+  *) default_session=0 ;;
+esac
+case "${1:-}" in
+  --session)
+    [ "${2:-}" = default ] || default_session=0
+    command_name=${3:-}
+    command_arg=${4:-}
+    ;;
+  --session=*)
+    [ "$1" = --session=default ] || default_session=0
+    command_name=${2:-}
+    command_arg=${3:-}
+    ;;
+  *)
+    command_name=${1:-}
+    command_arg=${2:-}
+    ;;
+esac
+
+if [ "$default_session" = 1 ]; then
+  case "$command_name:$command_arg" in
+    :|server:|remote-client-bridge:*|remote-api-bridge:|remote-api-bridge:--idle-timeout-v1)
+      if ! systemctl --user is-active --quiet "$unit"; then
+        systemctl --user start "$unit" || exit 1
+      fi
+      if ! systemctl --user is-active --quiet "$unit"; then
+        printf 'Herdr needs a running Plasma session. Log in locally to start %s.\n' "$unit" >&2
+        exit 1
+      fi
+      # Type=exec can become active before the server opens its sockets.
+      attempts=0
+      until "$binary" status server --json | jq -e '.running == true' >/dev/null; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 40 ]; then
+          printf 'The Plasma Herdr service did not open its server socket.\n' >&2
+          exit 1
+        fi
+        sleep 0.1
+      done
+      [ "$command_name" != server ] || exit 0
+      ;;
+  esac
+fi
+
+exec "$binary" "$@"

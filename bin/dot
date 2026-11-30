@@ -2649,9 +2649,14 @@ def apply_direct(
                     ROOT / "config/systemd/user/dot-herdr-server.service",
                     Path.home() / ".config/systemd/user/dot-herdr-server.service",
                 ))
+                changes += int(link_file(
+                    ROOT / "config/herdr/launcher",
+                    Path.home() / ".local/bin/herdr",
+                ))
                 run(["systemctl", "--user", "daemon-reload"])
                 run(["systemctl", "--user", "enable", "dot-herdr-recovery.service",
                      "dot-herdr-server.service"])
+                run(["systemctl", "--user", "start", "dot-herdr-server.service"])
                 # Only this managed, read-only observer restarts; Herdr and its agents stay live.
                 run(["systemctl", "--user", "restart", "dot-herdr-recovery.service"])
             if features.get("codex_remote_control"):
@@ -11363,6 +11368,21 @@ def cmd_doctor(args: argparse.Namespace) -> None:
                 if command_exists("herdr") and herdr_config_ok
                 else f"run dot apply --profile {profile['name']} --tags packages,herdr",
             )
+            if profile.get("features", {}).get("kde") and command_exists("systemctl"):
+                launcher = Path.home() / ".local/bin/herdr"
+                server_unit = Path.home() / ".config/systemd/user/dot-herdr-server.service"
+                unit_enabled = run(
+                    ["systemctl", "--user", "is-enabled", "--quiet", "dot-herdr-server.service"],
+                    check=False,
+                    capture=True,
+                ).returncode == 0
+                failures += not doctor_check(
+                    "Herdr graphical startup",
+                    launcher.resolve() == (ROOT / "config/herdr/launcher").resolve()
+                    and server_unit.resolve() == (ROOT / "config/systemd/user/dot-herdr-server.service").resolve()
+                    and unit_enabled,
+                    "managed launcher and enabled Plasma user service are required for the default session",
+                )
             recovery_ok = command_exists("dot-herdr-workspace")
             if profile.get("features", {}).get("kde"):
                 recovery_ok = recovery_ok and run(

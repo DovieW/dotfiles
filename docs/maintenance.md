@@ -367,11 +367,13 @@ rerun the apply step; `dot doctor` reports missing or disabled managed connectio
 without contacting the peer. `herdr machine status --json` checks live reachability.
 
 On Kubuntu, the managed `dot-herdr-server.service` starts the default Herdr
-server at graphical login with Plasma's Wayland environment. This lets new
-local agents access the desktop clipboard. If SSH started a server before
-login, the unit leaves that server and its panes running. To switch an
-existing SSH-started server over, save any unfinished pane work, stop the
-server once with `herdr server stop`, then run
+server at graphical login with Plasma's Wayland environment. The managed
+launcher directs default SSH bridges to that service and waits for its
+socket. Before graphical login, peers retry until Plasma is available.
+Signing out stops the default server so the next login gets a fresh display
+connection. Named sessions retain Herdr's normal headless startup. If a default server
+from an earlier setup is still running outside the service, save any
+unfinished pane work, stop it once with `herdr server stop`, then run
 `systemctl --user start dot-herdr-server.service` from the logged-in desktop.
 
 Open Herdr normally with `herdr`. The laptop's sidebar contains Local and

@@ -37,6 +37,12 @@ dot_path_prepend "$HOME/go/bin"
 dot_path_prepend "$HOME/.bun/bin"
 dot_path_prepend "$VP_HOME/bin"
 dot_path_prepend "/home/linuxbrew/.linuxbrew/bin"
+if [ -x "$HOME/.local/bin/herdr" ] && [ "$HOME/.local/bin/herdr" -ef "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/herdr/launcher" ]; then
+  case "$PATH" in
+    "$HOME/.local/bin"|"$HOME/.local/bin:"*) ;;
+    *) PATH="$HOME/.local/bin:$PATH" ;;
+  esac
+fi
 export PATH
 
 # Codex and other automation deliberately set GIT_PAGER=cat so commands cannot
