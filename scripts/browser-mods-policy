@@ -22,6 +22,8 @@ LEGACY_KEY = "ExtensionInstallForcelist"
 INSTALL_KEY = "ExtensionSettings"
 NAMESPACE = "{http://www.google.com/update2/response}"
 RELEASE_ID = "heohbljjdnlklnheaohejlgkakcbfdhe"
+THEME_ID = "ghlphbdnmniddoafeedjdjefhhapfmnk"
+THEME_PACKAGE = Path(__file__).resolve().parents[1] / "config/chromium/themes/github-dark-default.crx"
 RELEASE_FEED = (
     "https://dovie-browser-mods-updates.dovieweinstock.workers.dev/browser-mods/updates.xml"
 )
@@ -87,13 +89,18 @@ def main():
     check_conflicts(owner, args.id)
 
     target = POLICIES / TARGET
+    browser_mods = {
+        args.id: {
+            "installation_mode": "normal_installed",
+            "update_url": args.update_url,
+            "override_update_url": True,
+        }
+    }
     policy = {
         INSTALL_KEY: {
-            args.id: {
-                "installation_mode": "normal_installed",
-                "update_url": args.update_url,
-                "override_update_url": True,
-            }
+            **browser_mods,
+            "*": {"install_sources": [THEME_PACKAGE.as_uri()]},
+            THEME_ID: {"installation_mode": "allowed"},
         }
     }
     legacy_policy = {LEGACY_KEY: [f"{args.id};{args.update_url}"]}
@@ -113,14 +120,14 @@ def main():
         if current == policy:
             print(f"Policy already configured for {owner.pw_name}.")
             return 0
-        if current != legacy_policy:
+        if current not in (legacy_policy, {INSTALL_KEY: browser_mods}):
             raise ValueError(f"{target} already exists with a different value.")
         migrating = True
 
     verify_feed(args.update_url, args.id)
     if args.action == "check":
         if migrating:
-            print(f"Feed validated for {owner.pw_name}. Switch to user-disableable installation is pending.")
+            print(f"Feed validated for {owner.pw_name}. Browser Mods policy update is pending.")
         else:
             print(f"Feed and policy inputs validated for {owner.pw_name}. Policy is pending.")
         return 0
@@ -143,6 +150,7 @@ def main():
     finally:
         temp.unlink(missing_ok=True)
     print(f"Installed Chrome policy for {owner.pw_name}. Verify in chrome://policy.")
+    print(f"Optional GitHub Dark Default theme: {THEME_PACKAGE.as_uri()}")
     return 0
 
 
