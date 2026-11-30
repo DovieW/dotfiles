@@ -71,9 +71,24 @@ alias g='git'
 alias c='codex'
 alias cr='codex resume'
 alias crl='codex resume --last'
-# Resolve the command path now so Zsh syntax highlighting can recognize it.
-# shellcheck disable=SC2139
-alias crfzf="$(printf '%q' "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf")"
+unalias crfzf 2>/dev/null || :
+crfzf() {
+  local picker selection thread_id archived folder
+  picker="${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"
+  case "${1:-}" in
+    -h|--help) "$picker" --help; return ;;
+  esac
+  selection=$("$picker" --shell-selection -- "$@") || return
+  [ -n "$selection" ] || return 0
+  IFS=' ' read -r thread_id archived <<< "${selection%%$'\n'*}"
+  # The trailing marker preserves directories ending in a newline.
+  folder=${selection#*$'\n'}
+  builtin cd -- "${folder%.}" || return
+  if [ "$archived" = 1 ]; then
+    command codex unarchive "$thread_id" || return
+  fi
+  command codex resume --cd "$PWD" "$thread_id"
+}
 alias t='tmux'
 alias tls='tmux ls'
 alias ta='tmux attach'

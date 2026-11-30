@@ -240,6 +240,7 @@ def pick_chat(threads, query, fzf):
 
 def main():
     parser = argparse.ArgumentParser(prog="crfzf", description=__doc__)
+    parser.add_argument("--shell-selection", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("query", nargs="*", help="initial fzf search query")
     args = parser.parse_args()
     if not shutil.which("codex"):
@@ -258,7 +259,16 @@ def main():
         return 0
     if thread_id not in threads:
         raise RuntimeError("fzf returned an invalid chat selection")
-    if threads[thread_id][1]:
+    thread, archived, _ = threads[thread_id]
+    if args.shell_selection:
+        folder = Path(thread["cwd"])
+        if not folder.is_absolute() or not folder.is_dir():
+            raise RuntimeError(f"saved chat folder is unavailable: {str(folder)!r}")
+        # Keep the header separate from the literal path. The marker prevents
+        # command substitution from stripping any newlines ending the path.
+        sys.stdout.write(f"{thread_id} {int(archived)}\n{folder}.")
+        return 0
+    if archived:
         subprocess.run(["codex", "unarchive", thread_id], check=True)
     os.execlp("codex", "codex", "resume", thread_id)
 
