@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
+# A push from a linked worktree exports Git paths that would redirect the
+# validation suite's Git commands away from its disposable repositories.
+mapfile -t git_local_vars < <(git rev-parse --local-env-vars)
+unset "${git_local_vars[@]}"
 updates="$(cat)"
 [[ -n "$updates" ]] || exit 0
 "$root/scripts/check-push-secrets" "$@" <<< "$updates"

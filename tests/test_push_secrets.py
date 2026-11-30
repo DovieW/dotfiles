@@ -36,7 +36,9 @@ class PushSecretIntegrationTests(unittest.TestCase):
         runner.parent.mkdir()
         runner.write_text(
             '#!/bin/sh\n'
-            'test -f /dev/stderr && test "$1" = pre-push && test ! -e reject-validation\n'
+            'test -f /dev/stderr && test "$1" = pre-push && test ! -e reject-validation || exit 1\n'
+            'test -z "${GIT_DIR-}" && test -z "${GIT_WORK_TREE-}" || exit 1\n'
+            'git init --bare -q ./validation-fixture.git\n'
         )
         runner.chmod(0o755)
         self.commit("initial")
@@ -68,6 +70,14 @@ class PushSecretIntegrationTests(unittest.TestCase):
         self.commit("clean update")
         self.assertEqual(self.git("push", "origin", "main").returncode, 0)
         self.assertEqual(self.git("push", "origin", "HEAD:refs/heads/new-branch").returncode, 0)
+
+    def test_linked_worktree_push_isolates_validation_git_commands(self):
+        checkout = self.root / "linked"
+        self.git("worktree", "add", "--detach", str(checkout))
+        self.git("-C", str(checkout), "commit", "--allow-empty", "-m", "worktree update")
+        result = self.git("-C", str(checkout), "push", "origin", "HEAD:refs/heads/main", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git("rev-parse", "--is-bare-repository").stdout.strip(), "false")
 
     def test_secret_blocks_existing_branch_and_redacts_output(self):
         before = self.git("rev-parse", "origin/main").stdout.strip()
