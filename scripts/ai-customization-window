@@ -263,9 +263,10 @@ class Window(QWidget):
         self.adopt.clicked.connect(self.adopt_drift)
         self.restore = QPushButton("Restore Synced Values")
         self.restore.clicked.connect(self.restore_drift)
-        self.discard = QPushButton("Discard Pending Changes")
+        self.discard = QPushButton("Discard")
+        self.discard.setToolTip("Discard draft edits and cancel pending operations.")
         self.discard.clicked.connect(self.discard_pending)
-        self.discard.hide()
+        self.discard.setEnabled(False)
         self.add_entry = QPushButton("Add…")
         self.add_entry.clicked.connect(self.add_selected_entry)
         self.remove_entry = QPushButton("Remove…")
@@ -285,10 +286,11 @@ class Window(QWidget):
         self.footer = QWidget()
         footer = QHBoxLayout(self.footer)
         footer.setContentsMargins(0, 0, 0, 0)
-        for button in (self.preview, self.reload, self.adopt, self.restore, self.discard,
+        for button in (self.preview, self.reload, self.adopt, self.restore,
                        self.add_entry, self.remove_entry, self.tools_button, self.context_button):
             footer.addWidget(button)
         footer.addStretch()
+        footer.addWidget(self.discard)
         footer.addWidget(self.apply)
         status = QHBoxLayout()
         status.addWidget(self.progress)
@@ -809,7 +811,7 @@ class Window(QWidget):
             "publish": "Starting Apply & Sync…",
             "status": "Refreshing workstation status…" if self.draft is not None else "Loading Codex customization…",
             "entry": "Applying the selected change…",
-            "discard-draft": "Discarding the pending draft…",
+            "discard-draft": "Discarding changes…",
         }[action])
         if action == "status":
             self.catalog_verified = False
@@ -890,6 +892,8 @@ class Window(QWidget):
         if self.action in ("publish", "discard-draft"):
             self.removals = []
             self.installs = []
+            if self.action == "discard-draft":
+                self.removal_feedback = "Changes discarded."
             if self.action == "publish" and value.get("removals"):
                 results = value["removals"]
                 problems = [f"{HOST_LABELS[item['profile']]} · {item['name']}: {item['error']}"
@@ -951,8 +955,7 @@ class Window(QWidget):
         drift = self.data["drift"]
         self.adopt.setVisible(any(key != "override" for key in drift))
         self.restore.setVisible(bool(drift) and "override" not in drift)
-        self.discard.setVisible(bool(self.removals or self.installs or self.data.get("pending")
-                                     or self.data.get("pending_removals") or self.data.get("pending_installs")))
+        self.update_discard()
         peer = self.data.get("peer", {}).get("state")
         status = {
             "applied": "Peer confirmed the synced revision.",
@@ -1689,6 +1692,7 @@ class Window(QWidget):
         if self.target == "shared":
             for host in self.draft["hosts"].values():
                 host.get(group, {}).pop(name, None)
+        self.update_discard()
         if group in ("plugin_skills", "apps", "tool_states", "skill_pins", "skill_links"):
             return
         table = next(table for title, table in self.tables.items() if title in TABLES and TABLES[title][0] == group)
@@ -1711,6 +1715,7 @@ class Window(QWidget):
     def edit(self):
         if self.draft is not None:
             self.section()["instructions"] = self.instructions.toPlainText()
+            self.update_discard()
 
     def set_default(self, key, value):
         values = self.section().setdefault("defaults", {})
@@ -1721,6 +1726,7 @@ class Window(QWidget):
         if self.target == "shared":
             for host in self.draft["hosts"].values():
                 host.get("defaults", {}).pop(key, None)
+        self.update_discard()
 
     def edit_skill_source(self, row, column):
         if column >= self.tables["Skills"].columnCount() - 2:
@@ -1850,11 +1856,32 @@ class Window(QWidget):
                                 "Apply the displayed synced settings over the identified local changes?") == QMessageBox.StandardButton.Yes:
             self.resolve = True
             self.reviewed_conflicts = None
+            self.update_discard()
             self.info.setText("Restore selected. Choose Apply & Sync to confirm.")
 
+    def has_discardable_changes(self):
+        return self.data is not None and bool(
+            self.draft != self.data["manifest"] or self.resolve or self.removals or self.installs
+            or self.data.get("pending") or self.data.get("pending_removals") or self.data.get("pending_installs")
+        )
+
+    def update_discard(self):
+        self.discard.setEnabled(self.has_discardable_changes())
+
     def discard_pending(self):
-        if QMessageBox.question(self, "Discard pending changes?",
-                                "Discard unpublished edits and cancel pending installs and removals?") == QMessageBox.StandardButton.Yes:
+        if not self.has_discardable_changes():
+            return
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setWindowTitle("Discard changes?")
+        dialog.setText("Discard draft edits across all scopes and cancel any pending installs and removals?")
+        dialog.setInformativeText("Changes that already took effect will stay applied.")
+        discard = dialog.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+        dialog.exec()
+        if dialog.clickedButton() is discard:
             self.launch("discard-draft")
 
     def publish(self):
