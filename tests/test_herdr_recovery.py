@@ -58,6 +58,44 @@ class RecoveryStateTests(unittest.TestCase):
                 with self.assertRaises(BlockingIOError), store.operation():
                     self.fail("second recovery acquired the same session lock")
 
+    def test_startup_assignments_reserve_exact_ids_before_folder_fallback(self):
+        cwd = Path("/project")
+        candidates = [("guess1", cwd, None), ("saved", cwd, "saved-id"),
+                      ("duplicate", cwd, "saved-id"), ("gone", cwd, "missing-id"),
+                      ("guess2", cwd, None), ("guess3", cwd, None)]
+        result = self.module["startup_assignments"](
+            candidates, {"busy-id"}, {"saved-id"}, {cwd: ["busy-id", "saved-id", "newest", "older"]})
+        self.assertEqual(result, [("saved", cwd, "saved-id", False),
+                                  ("guess1", cwd, "newest", True), ("guess2", cwd, "older", True)])
+
+    def test_conversation_claim_is_shared_by_local_herdr_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = (self.module["Store"](f"/test/{name}.sock", root) for name in ("a", "b"))
+            lock = self.module["claim_thread"]
+            thread = str(uuid.uuid4())
+            with lock(a, thread):
+                with self.assertRaises(BlockingIOError), lock(b, thread):
+                    self.fail("The same conversation was claimed twice")
+            with lock(b, thread):
+                pass
+
+    def test_busy_or_failed_startup_pane_releases_the_conversation_claim(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.module["Store"]("/test/default.sock", Path(directory))
+            thread = str(uuid.uuid4())
+            client = self.module["Client"]("/test/default.sock")
+            resume = self.module["start_recovered"]
+            pane = {"pane_id": "w1:p1", "cwd": directory}
+            with mock.patch.dict(resume.__globals__, {"known_sessions": lambda *args: set()}), \
+                    mock.patch.object(client, "snapshot", return_value={"panes": [pane]}), \
+                    mock.patch.object(client, "call", side_effect=RuntimeError("shell is busy")) as call:
+                with self.assertRaisesRegex(RuntimeError, "shell is busy"):
+                    resume(client, store, pane["pane_id"], Path(directory), thread)
+                self.assertEqual([args.args[0] for args in call.call_args_list], ["agent.start"])
+            with self.module["claim_thread"](store, thread):
+                pass
+
 
 @unittest.skipUnless(HERDR, "Herdr integration tests require the installed binary")
 class RecoveryIntegrationTests(unittest.TestCase):
@@ -84,13 +122,17 @@ class RecoveryIntegrationTests(unittest.TestCase):
         env.update(XDG_CONFIG_HOME=str(self.root / "config"), XDG_STATE_HOME=str(self.root / "state"),
                    XDG_DATA_HOME=str(self.root / "data"), XDG_CACHE_HOME=str(self.root / "cache"),
                    PATH=str(fake_bin) + os.pathsep + env["PATH"])
-        self.server = subprocess.Popen([HERDR, "server"], env=env, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.env = env
+        self.start_server()
         self.addCleanup(self.stop_server)
         self.client = self.module["Client"](config / "herdr.sock")
         self.store = self.module["Store"](config / "herdr.sock", self.root / "history")
         self.until(lambda: self.client.snapshot())
         self.observer = None
+
+    def start_server(self):
+        self.server = subprocess.Popen([HERDR, "server"], env=self.env, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def until(self, predicate, timeout=8):
         deadline = time.monotonic() + timeout
@@ -241,6 +283,31 @@ class RecoveryIntegrationTests(unittest.TestCase):
         self.module["reopen"](self.client, self.store)
         self.assertFalse(self.arguments.exists())
         self.assertEqual(len(self.client.snapshot()["workspaces"]), 2)
+
+    def test_startup_recovers_a_missing_id_into_the_matching_pane_after_restart(self):
+        created = self.create("saved Codex")
+        pane = created["root_pane"]["pane_id"]
+        self.create("plain shell")
+        previous = self.module["capture"](self.client.snapshot())
+        previous[created["workspace"]["workspace_id"]]["tabs"][0]["panes"][pane]["agent"] = "codex"
+        with self.store.locked() as state:
+            state["epoch"] = self.client.epoch()
+            state["live"] = previous
+        self.stop_server()
+        self.start_server()
+        self.until(lambda: self.client.snapshot())
+        wanted = str(uuid.uuid4())
+        catalog = {"app_server": lambda: contextlib.nullcontext((None, None)),
+                   "latest_in_folders": lambda *args: {self.root: [wanted]}}
+        with mock.patch.object(runpy, "run_path", return_value=catalog), \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.env["XDG_CONFIG_HOME"]}):
+            self.module["recover_once"](self.client, self.store, self.client.epoch())
+        self.until(self.arguments.exists)
+        self.assertEqual(json.loads(self.arguments.read_text()), ["resume", "--cd", str(self.root), wanted])
+        self.assertEqual(self.module["codex_session"](self.client.call("pane.get", pane_id=pane)["pane"]), wanted)
+        self.arguments.unlink()
+        self.module["recover_once"](self.client, self.store, self.client.epoch())
+        self.assertFalse(self.arguments.exists())
 
 
 if __name__ == "__main__":

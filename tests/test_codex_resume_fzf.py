@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 PICKER = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/shell/codex-resume-fzf"))
@@ -78,9 +78,25 @@ class CodexPickerTests(unittest.TestCase):
                     patch.object(shutil, "which", return_value="/usr/bin/codex"), \
                     redirect_stdout(StringIO()) as selected:
                 self.assertEqual(main(), 0)
-            load.assert_called_once_with(None, include_archived=False)
+            self.assertEqual(load.call_args_list, [
+                call(None, False, useStateDbOnly=True),
+                call(None, False, cwd=[str(cwd), str(alias)]),
+            ])
             self.assertEqual(latest.call_count, 2)
             self.assertEqual(selected.getvalue(), "recent\n")
+
+    def test_folder_lookup_keeps_unindexed_matches_and_checks_empty_folders(self):
+        with TemporaryDirectory() as scratch:
+            cwd = Path(scratch)
+            other = cwd / "other"
+            records = {
+                key: ({"id": key, "cwd": str(folder)}, False)
+                for key, folder in [("indexed", cwd), ("new", cwd), ("other", other)]
+            }
+            lookup = PICKER["folder_chats"]
+            load = Mock(side_effect=[{"indexed": records["indexed"]}, {"new": records["new"]}, records])
+            with patch.dict(lookup.__globals__, {"load_chats": load}):
+                self.assertEqual(lookup(None, [cwd, other]), records)
 
     @unittest.skipUnless(shutil.which("fzf"), "fzf is required")
     def test_title_matches_rank_above_opening_message_matches(self):

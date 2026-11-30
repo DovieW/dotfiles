@@ -12,10 +12,14 @@ if ! command -v herdr >/dev/null 2>&1; then
   exit 1
 fi
 
+recovery="$(dirname "$(realpath "$0")")/herdr-workspace"
 status="$(herdr integration status)"
 if grep -Eq '^codex: (current|installed)( |$)' <<<"$status"; then
   printf 'Herdr Codex integration is installed.\n'
-  exit 0
+  if [[ "$mode" == "--check" ]]; then
+    exec "$recovery" configure-prompt-hook --check
+  fi
+  exec "$recovery" configure-prompt-hook
 fi
 
 if [[ "$mode" == "--check" ]]; then
@@ -24,4 +28,5 @@ if [[ "$mode" == "--check" ]]; then
 fi
 
 herdr integration install codex
+"$recovery" configure-prompt-hook
 printf 'CHANGED Herdr Codex integration installed.\n'

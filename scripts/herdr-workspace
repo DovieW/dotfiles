@@ -10,12 +10,17 @@ import logging
 import math
 import os
 from pathlib import Path
+import runpy
 import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import uuid
 
 LOG = logging.getLogger("herdr-workspace")
+ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 30
 EVENTS = (
     "workspace.created", "workspace.updated", "workspace.renamed", "workspace.closed",
@@ -113,10 +118,148 @@ def codex_session(pane):
     session = pane.get("agent_session") or {}
     if session.get("source") != "herdr:codex" or session.get("agent") != "codex" or session.get("kind") != "id":
         return None
+    return uuid_id(session.get("value"))
+
+
+def live_sockets(root):
+    return [root / "herdr.sock", *root.glob("sessions/*/herdr.sock")]
+
+
+def herdr_root():
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "herdr"
+
+
+def uuid_id(value):
     try:
-        return str(uuid.UUID(session["value"]))
-    except (ValueError, KeyError, TypeError, AttributeError):
+        return str(uuid.UUID(value))
+    except (ValueError, TypeError, AttributeError):
         return None
+
+
+def process_session(process):
+    args = process.get("argv") or []
+    if not args or Path(args[0]).name != "codex" or "resume" not in args:
+        return None
+    candidates = {value for arg in args[args.index("resume") + 1:] if (value := uuid_id(arg))}
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def known_sessions(clients, ignore=None):
+    occupied = set()
+    for client in clients:
+        try:
+            panes = client.snapshot()["panes"]
+            for pane in panes:
+                if (client.path, pane["pane_id"]) == ignore:
+                    continue
+                if session := codex_session(pane):
+                    occupied.add(session)
+                elif pane.get("agent") == "codex":
+                    result = client.call("pane.process_info", pane_id=pane["pane_id"])
+                    info = result.get("process_info", result)
+                    occupied.update(filter(None, map(process_session, info.get("foreground_processes", []))))
+        except (ConnectionRefusedError, FileNotFoundError):
+            continue
+        except (OSError, ApiError, ValueError, KeyError):
+            if client.path.exists():
+                raise
+    return occupied
+
+
+def active_clients(config_root, current=None):
+    paths = {path for path in live_sockets(config_root) if path.is_socket()}
+    if current is not None:
+        paths.add(current.path)
+    return [Client(path) for path in sorted(paths)]
+
+
+@contextlib.contextmanager
+def claim_thread(store, thread):
+    if uuid_id(thread) != thread:
+        raise ValueError("Expected a canonical Codex conversation UUID.")
+    path = store.root / f"codex-{thread}.lock"
+    with open(path, "a", opener=private_open) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def report_session(client, pane_id, thread, source="resume"):
+    params = {"pane_id": pane_id, "source": "herdr:codex", "agent": "codex", "agent_session_id": thread}
+    if source:
+        params["session_start_source"] = source
+    client.call("pane.report_agent_session", **params)
+
+
+def run_resume(thread, argv, archived=False, current_directory=False):
+    thread = uuid_id(thread)
+    if not thread:
+        raise ValueError("Expected a Codex conversation UUID.")
+    socket_path, pane_id = os.environ.get("HERDR_SOCKET_PATH"), os.environ.get("HERDR_PANE_ID")
+    command = ["codex", "resume"]
+    if current_directory:
+        command.extend(["--cd", str(Path.cwd())])
+    command.extend([thread, *argv])
+    if not socket_path or not pane_id:
+        if archived:
+            subprocess.run(["codex", "unarchive", thread], check=True)
+        return subprocess.call(command)
+
+    client, store = Client(socket_path), Store(socket_path)
+    try:
+        with claim_thread(store, thread):
+            if thread in known_sessions(active_clients(herdr_root(), client), (client.path, pane_id)):
+                raise ValueError("This Codex conversation is already open in another local Herdr pane.")
+            if archived:
+                subprocess.run(["codex", "unarchive", thread], check=True)
+            with subprocess.Popen(command) as proc:
+                # A successful exec has the exact ID on its command line.
+                if proc.poll() is None:
+                    with contextlib.suppress(OSError, ApiError):
+                        report_session(client, pane_id, thread)
+                return proc.wait()
+    except BlockingIOError:
+        raise ValueError("This Codex conversation is already being opened in a local Herdr pane.") from None
+
+
+def prompt_hook():
+    path, pane = os.environ.get("HERDR_SOCKET_PATH"), os.environ.get("HERDR_PANE_ID")
+    if not path or not pane:
+        return
+    try:
+        event = json.load(sys.stdin)
+        thread = uuid_id(event.get("session_id"))
+        inherited = os.environ.get("CODEX_THREAD_ID")
+        if event.get("hook_event_name") == "UserPromptSubmit" and thread and (not inherited or inherited == thread):
+            client = Client(path)
+            if client.call("pane.get", pane_id=pane)["pane"].get("agent") == "codex":
+                report_session(client, pane, thread, None)
+    except (OSError, ValueError, RuntimeError, KeyError, AttributeError):
+        LOG.debug("Codex prompt identity could not be reported.")
+
+
+def configure_prompt_hook(check=False):
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    path = home / "hooks.json"
+    data = json.loads(path.read_text()) if path.exists() else {}
+    groups = data.setdefault("hooks", {}).setdefault("UserPromptSubmit", [])
+    command = '~/.local/bin/dot-herdr-workspace prompt-hook'
+    if any(item.get("command") == command for group in groups for item in group.get("hooks", [])):
+        return 0
+    if check:
+        print("Herdr Codex prompt identity hook is missing.")
+        return 1
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    groups.append({"hooks": [{"type": "command", "command": command, "timeout": 3}]})
+    with tempfile.NamedTemporaryFile(mode="w", dir=home, prefix=".herdr-hooks-", delete=False) as stream:
+        scratch = Path(stream.name)
+        json.dump(data, stream, indent=2)
+        stream.write("\n")
+    try:
+        scratch.replace(path)
+    finally:
+        scratch.unlink(missing_ok=True)
+    print("CHANGED Herdr Codex prompt identity hook. Review it in Codex /hooks when prompted.")
+    return 0
 
 
 def layout_tree(layout):
@@ -177,16 +320,157 @@ def remember(state, wid, epoch):
         state["closed"] = state["closed"][-LIMIT:]
 
 
-def refresh(client, store, epoch, closed=None, reset=False):
+def pane_records(workspaces):
+    return {pane_id: pane for workspace in workspaces.values()
+            for tab in workspace["tabs"] for pane_id, pane in tab["panes"].items()}
+
+
+def foreground_codex_pid(client, pane_id):
+    with contextlib.suppress(OSError, ApiError, KeyError):
+        response = client.call("pane.process_info", pane_id=pane_id)
+        processes = response.get("process_info", response).get("foreground_processes", [])
+        for process in processes:
+            if Path(process.get("argv0") or process.get("name") or "").name == "codex":
+                return process["pid"]
+    return None
+
+
+def preserve_session_ids(client, saved, current):
+    previous = pane_records(saved)
+    for pane_id, pane in pane_records(current).items():
+        old = previous.get(pane_id, {})
+        if not (pane.get("session") or pane.get("agent") == "codex" and old.get("session")):
+            continue
+        pid = old.get("codex_pid") if pane.get("session") and pane["session"] == old.get("session") else None
+        if not pid:
+            pid = foreground_codex_pid(client, pane_id)
+        if pid:
+            pane["codex_pid"] = pid
+            if not pane.get("session") and pid == old.get("codex_pid"):
+                pane["session"] = old["session"]
+
+
+def refresh(client, store, epoch, closed=None):
     current = capture(client.snapshot())
     with store.locked() as state:
-        if reset or state.get("epoch") != epoch:
+        if state.get("epoch") != epoch:
             # A server restart is not a workspace closure. IDs may be reused.
             state["live"] = {}
             state["epoch"] = epoch
+        preserve_session_ids(client, state["live"], current)
         state["live"].update(current)
         if closed:
             remember(state, closed, epoch)
+
+
+def startup_eligible(previous, current):
+    """Match the saved stable IDs, split topology and directory before opening anything."""
+    candidates = []
+    for wid, workspace in previous.items():
+        restored = current.get(wid, {})
+        tabs = {tab["id"]: tab for tab in restored.get("tabs", [])}
+        for tab in workspace["tabs"]:
+            now = tabs.get(tab["id"])
+            if not now or tab["tree"] != now["tree"]:
+                continue
+            for pane_id in leaves(tab["tree"]):
+                pane = tab["panes"][pane_id]
+                target = now["panes"][pane_id]
+                cwd = Path(pane.get("cwd") or "")
+                if ((pane.get("agent") == "codex" or pane.get("session")) and not target.get("agent")
+                        and cwd.is_absolute() and cwd.is_dir() and target.get("cwd")
+                        and Path(target["cwd"]).resolve() == cwd.resolve()):
+                    candidates.append((pane_id, cwd.resolve(), pane.get("session")))
+    return candidates
+
+
+def startup_assignments(candidates, occupied, available, ranked):
+    occupied = set(occupied)
+    exact = {thread for _, _, thread in candidates if thread}
+    unavailable = set(occupied) | exact
+    result = []
+    for pane, cwd, thread in candidates:
+        if thread and thread in available and thread not in occupied:
+            result.append((pane, cwd, thread, False))
+            occupied.add(thread)
+    for pane, cwd, thread in candidates:
+        if thread:
+            continue
+        thread = next((key for key in ranked.get(cwd, ()) if key not in unavailable), None)
+        if thread:
+            result.append((pane, cwd, thread, True))
+            unavailable.add(thread)
+    return result
+
+
+def start_recovered(client, store, pane, cwd, thread):
+    with claim_thread(store, thread):
+        snapshot = client.snapshot()
+        current = next((item for item in snapshot["panes"] if item["pane_id"] == pane), {})
+        path = current.get("foreground_cwd") or current.get("cwd")
+        if not path or current.get("agent") or Path(path).resolve() != cwd:
+            return False
+        if thread in known_sessions(active_clients(herdr_root(), client), (client.path, pane)):
+            return False
+        # Herdr checks interactive shell readiness as part of this request.
+        client.call("agent.start", pane_id=pane, kind="codex", name=f"recovered-{pane.replace(':', '-')}",
+                    args=["resume", "--cd", str(cwd), thread], timeout_ms=5000)
+        report_session(client, pane, thread)
+        return True
+
+
+def restore_startup(client, store, previous):
+    candidates = startup_eligible(previous, capture(client.snapshot()))
+    if not candidates:
+        return
+    occupied = known_sessions(active_clients(herdr_root(), client))
+    # If a pane has already resumed but its ID is unknown, directory-based
+    # guesses could duplicate it. Wait for a later manual resume in that folder.
+    unknown_folders = set()
+    for local in active_clients(herdr_root(), client):
+        for pane in local.snapshot()["panes"]:
+            path = pane.get("foreground_cwd") or pane.get("cwd")
+            if path and pane.get("agent") == "codex" and not codex_session(pane):
+                info = local.call("pane.process_info", pane_id=pane["pane_id"])
+                if not any(map(process_session, info.get("process_info", info).get("foreground_processes", []))):
+                    unknown_folders.add(Path(path).resolve())
+    eligible = [candidate for candidate in candidates if candidate[1] not in unknown_folders]
+    exact = {thread for _, _, thread in eligible if thread}
+    folders = {folder for _, folder, thread in eligible if not thread}
+    available, ranked = set(), {}
+    if exact or folders:
+        picker = runpy.run_path(str(ROOT / "config/shell/codex-resume-fzf"))
+        with picker["app_server"]() as (_, request):
+            if exact:
+                available = set(picker["load_chats"](request, False, includedThreadIds=sorted(exact)))
+            if folders:
+                ranked = picker["latest_in_folders"](request, sorted(folders), occupied | exact)
+    resumed = fallback = 0
+    for pane, cwd, thread, inferred in startup_assignments(eligible, occupied, available, ranked):
+        try:
+            if start_recovered(client, store, pane, cwd, thread):
+                resumed += 1
+                fallback += inferred
+        except (OSError, ApiError, ValueError, KeyError) as error:
+            LOG.info("Startup recovery skipped %s: %s", pane, error)
+    client.notice(f"Startup resumed {resumed} Codex pane(s), {fallback} by folder recency. "
+                  f"Left {len(candidates) - resumed} at the shell.")
+
+
+def recover_once(client, store, epoch):
+    with store.locked() as state:
+        if not state.get("epoch") or state["epoch"] == epoch or state.get("startup_epoch") == epoch:
+            return
+        previous = state["live"]
+        state["startup_epoch"] = epoch
+    if previous:
+        # The socket opens before interactive shells and native resumes settle.
+        time.sleep(1)
+        try:
+            with store.operation():
+                restore_startup(client, store, previous)
+        except (OSError, ApiError, ValueError, KeyError, RuntimeError) as error:
+            LOG.warning("Startup recovery left panes unchanged where it could not verify them: %s", error)
 
 
 def watch_session(path):
@@ -201,7 +485,9 @@ def watch_session(path):
             response = json.loads(stream.readline())
             if "error" in response:
                 raise RuntimeError(f"Herdr event subscriptions are unavailable: {response['error']['message']}")
-            refresh(client, store, epoch, reset=True)
+            if path == herdr_root() / "herdr.sock":
+                recover_once(client, store, epoch)
+            refresh(client, store, epoch)
             for line in stream:
                 event = json.loads(line)
                 closed = (event.get("data", {}).get("workspace_id")
@@ -221,8 +507,7 @@ def watch(config_root):
             LOG.warning("Recovery observer unavailable: %s", error)
 
     while True:
-        paths = [config_root / "herdr.sock", *config_root.glob("sessions/*/herdr.sock")]
-        for path in paths:
+        for path in live_sockets(config_root):
             if path.exists() and (path not in workers or not workers[path].is_alive()):
                 workers[path] = threading.Thread(target=worker, args=(path,), daemon=True)
                 workers[path].start()
@@ -279,7 +564,7 @@ def reopen(client, store):
                 raise ValueError("A saved working directory is unavailable. Restore it before reopening this workspace.")
             if pane.get("session") and str(uuid.UUID(pane["session"])) != pane["session"]:
                 raise ValueError("Saved Codex conversation ID is invalid; history was left untouched.")
-    current_sessions = {codex_session(p) for p in client.snapshot()["panes"]} - {None}
+    current_sessions = known_sessions(active_clients(herdr_root(), client))
     first_tab = workspace["tabs"][0]
     first_cwd = first_tab["panes"][leaves(first_tab["tree"])[0]]["cwd"]
     with store.locked() as state:
@@ -335,11 +620,27 @@ def reopen(client, store):
 
 
 def main():
+    if sys.argv[1:2] == ["configure-prompt-hook"]:
+        return configure_prompt_hook("--check" in sys.argv[2:])
+    if sys.argv[1:2] == ["prompt-hook"]:
+        prompt_hook()
+        return 0
+    if sys.argv[1:2] == ["resume"]:
+        resume_parser = argparse.ArgumentParser(prog="dot-herdr-workspace resume")
+        resume_parser.add_argument("--archived", action="store_true")
+        resume_parser.add_argument("--current-directory", action="store_true")
+        resume_parser.add_argument("thread")
+        resume_parser.add_argument("arguments", nargs=argparse.REMAINDER)
+        args = resume_parser.parse_args(sys.argv[2:])
+        try:
+            return run_resume(args.thread, args.arguments, args.archived, args.current_directory)
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+            resume_parser.exit(1, f"Codex resume: {error}\n")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("watch", "close", "reopen"))
     parser.add_argument("--socket", type=Path)
     args = parser.parse_args()
-    config_root = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "herdr"
+    config_root = herdr_root()
     if args.action == "watch":
         watch(config_root)
         return 0

@@ -75,8 +75,16 @@ unset dot_bw_socket
 
 alias g='git'
 alias c='codex'
-alias cr='codex resume'
+unalias cr 2>/dev/null || :
 unalias crl 2>/dev/null || :
+cr() {
+  local uuid_pattern='^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$'
+  if [[ "${1:-}" =~ $uuid_pattern ]]; then
+    "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/scripts/herdr-workspace" resume "$@"
+  else
+    command codex resume "$@"
+  fi
+}
 crl() {
   local picker thread_id
   case "${1:-}" in
@@ -84,7 +92,7 @@ crl() {
   esac
   picker="${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"
   thread_id=$("$picker" --latest-in-cwd) || return
-  command codex resume --cd "$PWD" "$thread_id" "$@"
+  "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/scripts/herdr-workspace" resume --current-directory "$thread_id" "$@"
 }
 unalias crfzf 2>/dev/null || :
 unset -f crfzf 2>/dev/null || :
@@ -101,9 +109,10 @@ crf() {
   folder=${selection#*$'\n'}
   builtin cd -- "${folder%.}" || return
   if [ "$archived" = 1 ]; then
-    command codex unarchive "$thread_id" || return
+    "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/scripts/herdr-workspace" resume --current-directory --archived "$thread_id"
+  else
+    "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/scripts/herdr-workspace" resume --current-directory "$thread_id"
   fi
-  command codex resume --cd "$PWD" "$thread_id"
 }
 alias t='tmux'
 alias tls='tmux ls'

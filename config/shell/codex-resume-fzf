@@ -61,7 +61,7 @@ def app_server():
             server.stdin.close()
 
 
-def load_chats(request, include_archived):
+def load_chats(request, include_archived, **filters):
     threads = {}
     for archived in (False, True) if include_archived else (False,):
         cursor = None
@@ -72,6 +72,7 @@ def load_chats(request, include_archived):
                 "limit": 100,
                 "modelProviders": [],
                 "sourceKinds": ["cli", "vscode", "appServer", "exec", "unknown"],
+                **filters,
             })
             for thread in page["data"]:
                 threads.setdefault(thread["id"], (thread, archived))
@@ -173,6 +174,41 @@ def refresh_history(request, cache, thread, revision, history, include_opening):
 
 def message_order(thread, history):
     return history.get("latest") or thread["updatedAt"]
+
+
+def folder_chats(request, directories, excluded=()):
+    """Combine the fast index with a scoped repair scan of the requested folders."""
+    folders = {Path(path).resolve() for path in directories}
+
+    def in_scope(entry):
+        path = Path(entry[0].get("cwd") or "")
+        return entry[0]["id"] not in excluded and path.is_absolute() and path.resolve() in folders
+
+    try:
+        index = load_chats(request, False, useStateDbOnly=True)
+        aliases = {*map(str, folders), *(str(path) for path in directories)}
+        aliases.update(entry[0]["cwd"] for entry in index.values() if in_scope(entry))
+        scoped = load_chats(request, False, cwd=sorted(aliases))
+        threads = {key: item for key, item in (index | scoped).items() if in_scope(item)}
+        folders -= {Path(entry[0]["cwd"]).resolve() for entry in threads.values()}
+        if not folders:
+            return threads
+    except RuntimeError:
+        threads = {}
+    return threads | {key: item for key, item in load_chats(request, False).items() if in_scope(item)}
+
+
+def latest_in_folders(request, directories, excluded=()):
+    cache = HistoryCache()
+    ordered = {Path(folder).resolve(): [] for folder in directories}
+    for key, (thread, _) in folder_chats(request, directories, excluded).items():
+        revision = cache.revision(thread)
+        history = cache.read(thread, revision)
+        if "latest" not in history:
+            history = refresh_history(request, cache, thread, revision, history, include_opening=False)
+        ordered[Path(thread["cwd"]).resolve()].append((message_order(thread, history), key))
+    return {folder: [key for _, key in sorted(items, key=lambda item: item[0], reverse=True)]
+            for folder, items in ordered.items()}
 
 
 def opening_messages(request, thread_id):
@@ -450,15 +486,18 @@ def main():
 
     cache = HistoryCache()
     with app_server() as (server, request):
-        threads = load_chats(request, include_archived=not args.latest_in_cwd)
         if args.latest_in_cwd:
             cwd = Path.cwd().resolve()
-            threads = {key: entry for key, entry in threads.items()
-                       if (folder := Path(entry[0]["cwd"])).is_absolute() and folder.resolve() == cwd}
-            if not threads:
+            working_path = Path(os.environ.get("PWD") or cwd)
+            paths = [working_path, cwd] if working_path.resolve() == cwd else [cwd]
+            candidates = latest_in_folders(request, paths)[cwd]
+            if not candidates:
                 print(f"crl: No active Codex chats in {str(cwd)!r}.", file=sys.stderr)
                 return 1
-        elif not threads:
+            print(candidates[0])
+            return 0
+        threads = load_chats(request, include_archived=True)
+        if not threads:
             print("No saved Codex chats found.", file=sys.stderr)
             return 0
 
@@ -467,14 +506,7 @@ def main():
 
         def load_history(key):
             return refresh_history(request, cache, threads[key][0], revisions[key], histories[key],
-                                   include_opening=not args.latest_in_cwd)
-
-        if args.latest_in_cwd:
-            for key in threads:
-                if "latest" not in histories[key]:
-                    histories[key] = load_history(key)
-            print(max(threads, key=lambda key: message_order(threads[key][0], histories[key])))
-            return 0
+                                   include_opening=True)
 
         pending = sorted((key for key, history in histories.items() if not {"latest", "opening"} <= history.keys()),
                          key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)

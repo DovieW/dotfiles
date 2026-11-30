@@ -6,6 +6,9 @@ binary=/home/linuxbrew/.linuxbrew/bin/herdr
 unit=dot-herdr-server.service
 
 default_session=1
+if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "$XDG_CONFIG_HOME" != "$HOME/.config" ]; then
+  default_session=0
+fi
 case "${HERDR_CONFIG_PATH:-}" in
   '') ;;
   *) default_session=0 ;;
