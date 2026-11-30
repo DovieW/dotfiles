@@ -2,23 +2,28 @@
 """Find a saved Codex chat with fzf and resume the selected session."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+from threading import Event, Lock, Thread
+import time
 
 
 OPENING_USER_MESSAGES = 3
 FIELD_DELIMITER = "--delimiter=\t"
 
 
-def load_chats():
-    threads = {}
+@contextmanager
+def app_server():
     with subprocess.Popen(
         ["codex", "app-server", "--listen", "stdio://"],
         stdin=subprocess.PIPE,
@@ -51,27 +56,123 @@ def load_chats():
         try:
             request("initialize", {"clientInfo": {"name": "crf", "version": "1.0.0"}})
             request("initialized", {}, notification=True)
-            for archived in (False, True):
-                cursor = None
-                while True:
-                    page = request("thread/list", {
-                        "archived": archived,
-                        "cursor": cursor,
-                        "limit": 100,
-                        "modelProviders": [],
-                        "sourceKinds": ["cli", "vscode", "appServer", "exec", "unknown"],
-                    })
-                    for thread in page["data"]:
-                        threads.setdefault(thread["id"], (thread, archived))
-                    cursor = page.get("nextCursor")
-                    if not cursor:
-                        break
-            return {
-                thread_id: (thread, archived, opening_messages(request, thread_id))
-                for thread_id, (thread, archived) in threads.items()
-            }
+            yield server, request
         finally:
             server.stdin.close()
+
+
+def load_chats(request, include_archived):
+    threads = {}
+    for archived in (False, True) if include_archived else (False,):
+        cursor = None
+        while True:
+            page = request("thread/list", {
+                "archived": archived,
+                "cursor": cursor,
+                "limit": 100,
+                "modelProviders": [],
+                "sourceKinds": ["cli", "vscode", "appServer", "exec", "unknown"],
+            })
+            for thread in page["data"]:
+                threads.setdefault(thread["id"], (thread, archived))
+            cursor = page.get("nextCursor")
+            if not cursor:
+                break
+    return threads
+
+
+def latest_message_time(request, thread_id):
+    cursor = None
+    while True:
+        page = request("thread/turns/list", {
+            "threadId": thread_id, "cursor": cursor, "limit": 1,
+            "sortDirection": "desc", "itemsView": "summary",
+        })
+        for turn in page["data"]:
+            for item in reversed(turn["items"]):
+                kind = item["type"]
+                if kind == "agentMessage":
+                    if item.get("phase") == "commentary" or (
+                        not item.get("completedAtMs") and turn.get("status") == "inProgress"
+                    ):
+                        continue
+                elif kind != "userMessage":
+                    continue
+                millis = item.get("completedAtMs") or item.get("startedAtMs")
+                return millis / 1000 if isinstance(millis, (int, float)) and millis > 0 else None
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return None
+
+
+class HistoryCache:
+    def __init__(self):
+        cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+        identity = sha256(os.fsencode(codex_home)).hexdigest()
+        self.directory = cache_home / "dotfiles" / "crf" / identity
+
+    def path(self, thread):
+        return self.directory / (sha256(thread["id"].encode()).hexdigest() + ".json")
+
+    @staticmethod
+    def revision(thread):
+        path = thread.get("path")
+        try:
+            stat = Path(path).stat() if path else None
+        except OSError:
+            stat = None
+        return [thread["updatedAt"], thread.get("recencyAt"), path,
+                [stat.st_mtime_ns, stat.st_size] if stat else None]
+
+    def read(self, thread, revision):
+        try:
+            entry = json.loads(self.path(thread).read_text(encoding="utf-8"))
+            if (entry.get("version") == 1 and entry.get("revision") == revision
+                    and entry.get("checked_at", 0) >= thread["updatedAt"] + 1
+                    and (thread.get("status") or {}).get("type") != "active"):
+                return entry["history"]
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            pass
+        return {}
+
+    def write(self, thread, revision, checked_at, history):
+        scratch = None
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.directory, delete=False, encoding="utf-8") as stream:
+                scratch = Path(stream.name)
+                json.dump({"version": 1, "revision": revision, "checked_at": checked_at, "history": history}, stream)
+            scratch.replace(self.path(thread))
+        except OSError:
+            pass
+        finally:
+            if scratch is not None:
+                try:
+                    scratch.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+
+def refresh_history(request, cache, thread, revision, history, include_opening):
+    checked_at = time.time()
+    updated = dict(history)
+    if "latest" not in updated:
+        try:
+            updated["latest"] = latest_message_time(request, thread["id"])
+        except RuntimeError:
+            pass
+    if include_opening and "opening" not in updated:
+        opening = opening_messages(request, thread["id"])
+        if opening is not None:
+            updated["opening"] = opening
+    if updated != history and cache.revision(thread) == revision:
+        cache.write(thread, revision, checked_at, updated)
+    return updated
+
+
+def message_order(thread, history):
+    return history.get("latest") or thread["updatedAt"]
 
 
 def opening_messages(request, thread_id):
@@ -116,9 +217,11 @@ def preview_text(value):
     return "".join(c for c in value if c.isprintable() or c in "\n\t").strip()
 
 
-def write_entry(directory, index, thread, archived, messages):
-    date = datetime.fromtimestamp(thread["updatedAt"]).strftime("%Y-%m-%d")
-    date_label = date + ("  [archived]" if archived else "")
+def write_entry(directory, index, thread, archived, history):
+    messages = history.get("opening")
+    date = datetime.fromtimestamp(message_order(thread, history)).strftime("%Y-%m-%d")
+    approximate = not history.get("latest")
+    date_label = ("~" if approximate else "") + date + ("  [archived]" if archived else "")
     opening_prompt = thread.get("preview") or ""
     user_text = [text for speaker, text in messages or [] if speaker == "You"]
     if messages is None and opening_prompt:
@@ -129,19 +232,21 @@ def write_entry(directory, index, thread, archived, messages):
     title = single_line(thread.get("name") or "") or first_prompt or "Untitled chat"
 
     preview = [f"{title}\n{date_label}\n{single_line(thread['cwd'])}"]
+    if approximate:
+        preview.append("Approximate date from Codex thread activity.")
     if archived:
         preview.append("Enter restores this chat and resumes it.")
     if messages is None:
         if opening_prompt:
             preview.append(f"You\n{preview_text(opening_prompt)}")
-        preview.append("Opening conversation unavailable.")
+        preview.append("Opening conversation preview has not been loaded.")
     elif not messages:
         preview.append("No messages in this chat.")
     else:
         for speaker, text in messages:
             body = preview_text(text) or "[Attachment]"
             preview.append(f"{speaker}\n{body}")
-    (directory / str(index)).write_text("\n\n".join(preview) + "\n", encoding="utf-8")
+    atomic_text(directory / str(index), "\n\n".join(preview) + "\n")
 
     search_text = single_line(" ".join(user_text))
     row = "\t".join((thread["id"], title, date_label, search_text, str(index))) + "\n"
@@ -197,79 +302,188 @@ def ranked_filter_command(fzf, index_path):
     )
 
 
-def pick_chat(threads, query, fzf):
-    ordered = sorted(threads.values(), key=lambda entry: entry[0]["updatedAt"], reverse=True)
+def atomic_text(path, value):
+    scratch = path.with_name(path.name + ".tmp")
+    scratch.write_text(value, encoding="utf-8")
+    scratch.replace(path)
+
+
+PICKER_HEADER = "Alt-P folders · Alt-D dates · Ctrl-/ preview"
+
+
+def reload_picker(socket_path, filter_command, header):
+    action = f"reload-sync({filter_command})+change-header({header})".encode()
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.2)
+            client.connect(str(socket_path))
+            client.sendall(b"POST / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: "
+                           + str(len(action)).encode() + b"\r\n\r\n" + action)
+            client.recv(1024)
+    except OSError:
+        # The picker may be starting, closing, or changing filter menus.
+        pass
+
+
+def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server):
     with tempfile.TemporaryDirectory(prefix="crf-") as scratch:
         directory = Path(scratch)
         index_path = directory / "chats.tsv"
-        entries = [write_entry(directory, index, *entry) for index, entry in enumerate(ordered)]
-        folders = sorted({folder for _, folder, _ in entries}, key=str.casefold)
-        dates = sorted({date for _, _, date in entries}, reverse=True)
+        header_path = directory / "header"
+        socket_path = directory / "fzf.sock"
+        folders = sorted({thread["cwd"] for thread, _ in threads.values()}, key=str.casefold)
         selected_folders = set()
         selected_dates = set()
-
-        # fzf cannot match fields hidden by --with-nth. Filter the full rows
-        # with fzf, then display only the date and title in the interactive list.
         filter_command = ranked_filter_command(fzf, index_path)
+        positions = {thread_id: index for index, thread_id in enumerate(threads)}
+        entries = {thread_id: write_entry(directory, positions[thread_id], *entry, histories[thread_id])
+                   for thread_id, entry in threads.items()}
+        lock = Lock()
+        stop = Event()
+        updating = bool(pending)
+
+        def header():
+            return ("Updating history… · " if updating else "") + PICKER_HEADER
+
+        def write_index():
+            ordered = sorted(threads, key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)
+            atomic_text(index_path, "".join(
+                row for row, folder, date in (entries[key] for key in ordered)
+                if (not selected_folders or folder in selected_folders)
+                and (not selected_dates or date in selected_dates)
+            ))
+            atomic_text(header_path, header())
+
+        def refresh():
+            nonlocal updating
+            last_reload = time.monotonic()
+            try:
+                for thread_id in pending:
+                    if stop.is_set():
+                        return
+                    history = load_history(thread_id)
+                    with lock:
+                        histories[thread_id] = history
+                        entries[thread_id] = write_entry(directory, positions[thread_id], *threads[thread_id], history)
+                        if time.monotonic() - last_reload > 0.2:
+                            write_index()
+                            reload_picker(socket_path, filter_command, header())
+                            last_reload = time.monotonic()
+            except (OSError, RuntimeError):
+                pass
+            finally:
+                if not stop.is_set():
+                    with lock:
+                        updating = False
+                        write_index()
+                        reload_picker(socket_path, filter_command, header())
+
+        # The socket is accessible only inside the private scratch directory.
+        env = dict(os.environ)
+        env.pop("FZF_API_KEY", None)
         options = [fzf, "--height=75%", "--layout=reverse", "--no-multi", "--no-hscroll",
                    "--disabled", "--no-sort", "--with-shell=sh -c", FIELD_DELIMITER,
                    "--with-nth={3}  {2}", "--accept-nth=1", "--input-label= Codex chats ",
+                   f"--listen={socket_path}", "--track", "--id-nth=1",
                    "--prompt=Chat › ", "--preview-label= Opening conversation ",
                    "--preview-window=right,55%,border-left,wrap-word,<45(down,50%,border-top)",
                    f"--preview=cat -- {shlex.quote(scratch)}/{{5}}",
                    "--bind=enter:accept-non-empty,ctrl-/:toggle-preview",
-                   "--bind=start,change:reload:" + filter_command,
-                   "--expect=alt-p,alt-d", "--print-query",
-                   "--header=Alt-P folders · Alt-D dates · Ctrl-/ preview"]
-        while True:
-            index_path.write_text("".join(
-                row for row, folder, date in entries
-                if (not selected_folders or folder in selected_folders)
-                and (not selected_dates or date in selected_dates)
-            ), encoding="utf-8")
-            folder_scope = scope_label("folders", selected_folders, folder_label)
-            date_scope = scope_label("dates", selected_dates, str)
-            picked = subprocess.run(
-                [*options, f"--list-label= {folder_scope} · {date_scope} ", "--query=" + query],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
-            )
-            if picked.returncode == 130:
-                return None
-            # fzf returns 1 for an empty list even when an --expect key was pressed.
-            if picked.returncode not in (0, 1):
-                picked.check_returncode()
-            query, _, selection = picked.stdout.partition("\n")
-            key, _, thread_id = selection.partition("\n")
-            if key == "alt-p":
-                selected_folders = select_scope(fzf, "folders", folders, selected_folders, folder_label)
-            elif key == "alt-d":
-                selected_dates = select_scope(fzf, "dates", dates, selected_dates, str)
-            else:
-                return thread_id.strip() or None
+                   f"--bind=start:transform-header(cat -- {shlex.quote(str(header_path))})+reload-sync:" + filter_command,
+                   "--bind=change:reload-sync:" + filter_command,
+                   "--expect=alt-p,alt-d", "--print-query"]
+        worker = Thread(target=refresh) if pending else None
+        if worker:
+            worker.start()
+        try:
+            while True:
+                with lock:
+                    write_index()
+                    folder_scope = scope_label("folders", selected_folders, folder_label)
+                    date_scope = scope_label("dates", selected_dates, str)
+                    current_header = header()
+                picked = subprocess.run(
+                    [*options, f"--list-label= {folder_scope} · {date_scope} ", "--query=" + query,
+                     "--header=" + current_header],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env,
+                )
+                if picked.returncode == 130:
+                    return None
+                # fzf also returns 1 when a filter key was pressed with an empty list.
+                if picked.returncode not in (0, 1):
+                    picked.check_returncode()
+                query, _, selection = picked.stdout.partition("\n")
+                key, _, thread_id = selection.partition("\n")
+                if key == "alt-p":
+                    chosen = select_scope(fzf, "folders", folders, selected_folders, folder_label)
+                    with lock:
+                        selected_folders = chosen
+                elif key == "alt-d":
+                    with lock:
+                        dates = sorted({date for _, _, date in entries.values()}, reverse=True)
+                    chosen = select_scope(fzf, "dates", dates, selected_dates, str)
+                    with lock:
+                        selected_dates = chosen
+                else:
+                    return thread_id.strip() or None
+        finally:
+            stop.set()
+            if worker:
+                worker.join(timeout=0.05)
+                if worker.is_alive():
+                    stop_server()
+                    worker.join()
 
 
 def main():
     parser = argparse.ArgumentParser(prog="crf", description=__doc__)
-    parser.add_argument("--shell-selection", action="store_true", help=argparse.SUPPRESS)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--shell-selection", action="store_true", help=argparse.SUPPRESS)
+    modes.add_argument("--latest-in-cwd", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("query", nargs="*", help="initial fzf search query")
     args = parser.parse_args()
     if not shutil.which("codex"):
         raise RuntimeError("codex is required")
     fzf = shutil.which("fzf")
-    if not fzf:
+    if not args.latest_in_cwd and not fzf:
         raise RuntimeError("fzf is required")
 
-    threads = load_chats()
-    if not threads:
-        print("No saved Codex chats found.", file=sys.stderr)
-        return 0
+    cache = HistoryCache()
+    with app_server() as (server, request):
+        threads = load_chats(request, include_archived=not args.latest_in_cwd)
+        if args.latest_in_cwd:
+            cwd = Path.cwd().resolve()
+            threads = {key: entry for key, entry in threads.items()
+                       if (folder := Path(entry[0]["cwd"])).is_absolute() and folder.resolve() == cwd}
+            if not threads:
+                print(f"crl: No active Codex chats in {str(cwd)!r}.", file=sys.stderr)
+                return 1
+        elif not threads:
+            print("No saved Codex chats found.", file=sys.stderr)
+            return 0
 
-    thread_id = pick_chat(threads, " ".join(args.query), fzf)
+        revisions = {key: cache.revision(thread) for key, (thread, _) in threads.items()}
+        histories = {key: cache.read(thread, revisions[key]) for key, (thread, _) in threads.items()}
+
+        def load_history(key):
+            return refresh_history(request, cache, threads[key][0], revisions[key], histories[key],
+                                   include_opening=not args.latest_in_cwd)
+
+        if args.latest_in_cwd:
+            for key in threads:
+                if "latest" not in histories[key]:
+                    histories[key] = load_history(key)
+            print(max(threads, key=lambda key: message_order(threads[key][0], histories[key])))
+            return 0
+
+        pending = sorted((key for key, history in histories.items() if not {"latest", "opening"} <= history.keys()),
+                         key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)
+        thread_id = pick_chat(threads, " ".join(args.query), fzf, histories, pending, load_history, server.terminate)
     if thread_id is None:
         return 0
     if thread_id not in threads:
         raise RuntimeError("fzf returned an invalid chat selection")
-    thread, archived, _ = threads[thread_id]
+    thread, archived = threads[thread_id]
     if args.shell_selection:
         folder = Path(thread["cwd"])
         if not folder.is_absolute() or not folder.is_dir():
@@ -289,4 +503,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"crf: {error}")
+        tool = "crl" if "--latest-in-cwd" in sys.argv[1:] else "crf"
+        sys.exit(f"{tool}: {error}")

@@ -70,7 +70,16 @@ unset dot_bw_socket
 alias g='git'
 alias c='codex'
 alias cr='codex resume'
-alias crl='codex resume --last'
+unalias crl 2>/dev/null || :
+crl() {
+  local picker thread_id
+  case "${1:-}" in
+    -h|--help) command codex resume --help; return ;;
+  esac
+  picker="${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/codex-resume-fzf"
+  thread_id=$("$picker" --latest-in-cwd) || return
+  command codex resume --cd "$PWD" "$thread_id" "$@"
+}
 unalias crfzf 2>/dev/null || :
 unset -f crfzf 2>/dev/null || :
 crf() {

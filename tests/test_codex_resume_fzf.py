@@ -1,17 +1,87 @@
+from contextlib import nullcontext, redirect_stdout
+from datetime import datetime
+from io import StringIO
+import os
 from pathlib import Path
 import runpy
 import shlex
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 
 PICKER = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/shell/codex-resume-fzf"))
 
 
 class CodexPickerTests(unittest.TestCase):
+    def test_last_message_ignores_tool_turns_and_progress(self):
+        request = Mock(side_effect=[
+            {"data": [{"items": [{"type": "commandExecution", "completedAtMs": 9000}]}], "nextCursor": "older"},
+            {"data": [{"status": "completed", "items": [
+                {"type": "userMessage", "startedAtMs": 1000},
+                {"type": "agentMessage", "phase": "final_answer", "completedAtMs": 8800},
+                {"type": "agentMessage", "phase": "commentary", "completedAtMs": 8900},
+            ]}]},
+        ])
+        self.assertEqual(PICKER["latest_message_time"](request, "session"), 8.8)
+        self.assertEqual(request.call_args.args[1]["cursor"], "older")
+
+        request = Mock(return_value={"data": [{"status": "inProgress", "items": [
+            {"type": "userMessage", "startedAtMs": 10000},
+            {"type": "agentMessage", "phase": "final_answer", "startedAtMs": 11000},
+        ]}]})
+        self.assertEqual(PICKER["latest_message_time"](request, "session"), 10)
+
+        request = Mock(return_value={"data": [{"items": [{"type": "userMessage"}]}]})
+        self.assertIsNone(PICKER["latest_message_time"](request, "session"))
+        self.assertEqual(PICKER["message_order"]({"updatedAt": 12}, {"latest": None}), 12)
+
+    def test_history_cache_reuses_unchanged_records_and_checks_rollout(self):
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {"XDG_CACHE_HOME": scratch}):
+            rollout = Path(scratch) / "rollout.jsonl"
+            rollout.write_text("first", encoding="utf-8")
+            cache = PICKER["HistoryCache"]()
+            thread = {"id": "chat", "updatedAt": 1, "path": str(rollout)}
+            history = {"latest": 2, "opening": [["You", "first"]]}
+            revision = cache.revision(thread)
+            cache.write(thread, revision, 3, history)
+            self.assertEqual(cache.read(thread, revision), history)
+            self.assertEqual(cache.path(thread).stat().st_mode & 0o777, 0o600)
+            rollout.write_text("second message", encoding="utf-8")
+            self.assertEqual(cache.read(thread, cache.revision(thread)), {})
+
+    def test_crl_prefers_message_recency_in_the_exact_directory(self):
+        main = PICKER["main"]
+        with TemporaryDirectory() as scratch, patch.dict(os.environ, {"XDG_CACHE_HOME": scratch}):
+            cwd = Path(scratch) / "repo"
+            cwd.mkdir()
+            alias = Path(scratch) / "repo-alias"
+            alias.symlink_to(cwd)
+            threads = {
+                key: ({"id": key, "updatedAt": updated, "cwd": str(folder)}, False)
+                for key, folder, updated in [
+                    ("reopened", cwd, 10),
+                    ("recent", alias, 7),
+                    ("nested", cwd / "src", 11),
+                ]
+            }
+            load = Mock(return_value=threads)
+            latest = Mock(side_effect=[4, 7])
+            app_server = Mock(return_value=nullcontext((None, None)))
+            with patch.dict(main.__globals__, {"app_server": app_server, "load_chats": load,
+                                               "latest_message_time": latest}), \
+                    patch.object(Path, "cwd", return_value=cwd), \
+                    patch.object(sys, "argv", ["picker", "--latest-in-cwd"]), \
+                    patch.object(shutil, "which", return_value="/usr/bin/codex"), \
+                    redirect_stdout(StringIO()) as selected:
+                self.assertEqual(main(), 0)
+            load.assert_called_once_with(None, include_archived=False)
+            self.assertEqual(latest.call_count, 2)
+            self.assertEqual(selected.getvalue(), "recent\n")
+
     @unittest.skipUnless(shutil.which("fzf"), "fzf is required")
     def test_title_matches_rank_above_opening_message_matches(self):
         rows = [
@@ -57,13 +127,15 @@ class CodexPickerTests(unittest.TestCase):
         thread = {"id": "session", "name": "Chat title", "updatedAt": 1800000000, "cwd": "/project"}
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
-            row, folder, activity_date = PICKER["write_entry"](directory, 0, thread, True, messages)
+            history = {"opening": messages, "latest": 1790000000}
+            row, folder, activity_date = PICKER["write_entry"](directory, 0, thread, True, history)
             preview = (directory / "0").read_text(encoding="utf-8")
 
         _, title, date_label, search, _ = row.rstrip("\n").split("\t")
         self.assertEqual(title, "Chat title")
         self.assertEqual(folder, "/project")
         self.assertEqual(date_label, f"{activity_date}  [archived]")
+        self.assertEqual(activity_date, datetime.fromtimestamp(history["latest"]).strftime("%Y-%m-%d"))
         self.assertEqual(search, "first second third line")
         self.assertIn("Codex\nanswer three", preview)
         self.assertIn("You\nthird\nline", preview)
