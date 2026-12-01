@@ -12,6 +12,9 @@ import tempfile
 import time
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
 def run(args, **kwargs):
     return subprocess.run(args, check=True, timeout=10, **kwargs)
 
@@ -91,7 +94,9 @@ def save_image(data=None):
     os.close(fd)
     temporary = Path(name)
     try:
-        if not image.save(str(temporary), "PNG"):
+        if data.startswith(PNG_SIGNATURE):
+            temporary.write_bytes(data)
+        elif not image.save(str(temporary), "PNG"):
             raise RuntimeError("Could not save the clipboard image.")
         temporary.replace(path)
     finally:

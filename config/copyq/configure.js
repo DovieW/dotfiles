@@ -19,8 +19,8 @@ var managedOptions = {
 }
 var starterTabsSeeded = 'dotfiles/CopyQStarterTabsSeeded'
 
-function configureCopyQ(modeOrHelper) {
-    if (modeOrHelper === '--check') {
+function configureCopyQ(mode) {
+    if (mode === '--check') {
         Object.keys(managedOptions).forEach(function(key) {
             if (str(config(key)) !== String(managedOptions[key]))
                 throw new Error('CopyQ clipboard setting drifted: ' + key)
@@ -43,18 +43,18 @@ function configureCopyQ(modeOrHelper) {
         config('tabs', tabs)
         settings(starterTabsSeeded, true)
     }
-    installManagedCommands(modeOrHelper)
+    installManagedCommands()
 }
 
-function installManagedCommands(managedStageHelper) {
+function installManagedCommands() {
     var managedName = 'Dotfiles Wayland paste'
     var managedHistory = 'Dotfiles Clipboard History'
-    var managedStage = 'Dotfiles stage clipboard images'
+    var legacyStage = 'Dotfiles stage clipboard images'
     var managedBin = str(env('XDG_BIN_HOME'))
     if (!managedBin) managedBin = str(env('HOME')) + '/.local/bin'
     var managedPasteHelper = managedBin + '/dot-copyq-paste'
     var retained = commands().filter(function(command) {
-        return command.name !== managedName && command.name !== managedHistory && command.name !== managedStage
+        return command.name !== managedName && command.name !== managedHistory && command.name !== legacyStage
     })
     var managedScript = "global.dotfilesPasteVersion = 5\n" +
                         "global.dotfilesPasteHelper = " + JSON.stringify(managedPasteHelper) + "\n" +
@@ -79,23 +79,6 @@ function installManagedCommands(managedStageHelper) {
         name: managedName,
         isScript: true,
         cmd: managedScript
-    })
-    retained.push({
-        name: managedStage,
-        automatic: true,
-        cmd: "copyq:\n" +
-             "if (isClipboard()) {\n" +
-             "  var images = dataFormats().filter(function(m) { return m.indexOf('image/') === 0; });\n" +
-             "  if (images.length) {\n" +
-             "    var mime = images.indexOf('image/png') >= 0 ? 'image/png' : images[0];\n" +
-             "    try {\n" +
-             "      var staged = execute(" + JSON.stringify(managedStageHelper) + ", '--stage', null, data(mime));\n" +
-             "      if (!staged || staged.exit_code) serverLog('Image path staging failed');\n" +
-             "    } catch (error) {\n" +
-             "      serverLog('Image path staging failed: ' + error.message);\n" +
-             "    }\n" +
-             "  }\n" +
-             "}\n"
     })
     setCommands(retained)
 

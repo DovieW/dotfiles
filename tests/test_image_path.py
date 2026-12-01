@@ -29,7 +29,7 @@ class ImagePathTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_copyq_configuration_requires_the_image_staging_executable(self):
+    def test_copyq_configuration_requires_the_image_path_paste_executable(self):
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = Path(directory) / "bin"
             bin_dir.mkdir()
@@ -49,7 +49,7 @@ class ImagePathTests(unittest.TestCase):
 
             check = subprocess.run([*configure, "--check"], env=env, capture_output=True, text=True)
             self.assertEqual(check.returncode, 1)
-            self.assertIn("image staging helper is missing", check.stderr)
+            self.assertIn("Image-path paste helper is missing", check.stderr)
             self.assertFalse(image_helper.exists())
 
             subprocess.run([*configure, "--ensure"], env=env, check=True, capture_output=True)
@@ -79,10 +79,11 @@ class ImagePathTests(unittest.TestCase):
 
     @unittest.skipIf(QImage is None, "PyQt6 desktop image codecs unavailable")
     def test_invalid_image_never_creates_file(self):
-        with mock.patch.object(helper, 'read_image_data', return_value=b'not an image'), mock.patch.object(helper.tempfile, 'mkstemp') as create:
-            with self.assertRaises(RuntimeError):
-                helper.save_image()
-            create.assert_not_called()
+        for data in (b'not an image', helper.PNG_SIGNATURE + b'invalid PNG'):
+            with self.subTest(data=data), mock.patch.object(helper.tempfile, 'mkstemp') as create:
+                with self.assertRaises(RuntimeError):
+                    helper.save_image(data)
+                create.assert_not_called()
 
     def test_cached_image_skips_image_decoding_and_export(self):
         import hashlib
@@ -113,16 +114,18 @@ class ImagePathTests(unittest.TestCase):
             image.fill(color)
             buffer = QBuffer()
             buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-            self.assertTrue(image.save(buffer, 'PNG'))
+            self.assertTrue(image.save(buffer, 'PNG', 100))
             return bytes(buffer.data())
         first = png(0xff123456)
         second = png(0xff654321)
         path = helper.save_image(first)
         other = helper.save_image(second)
         self.assertNotEqual(path, other)
+        self.assertEqual(path.read_bytes(), first)
+        self.assertEqual(other.read_bytes(), second)
         path.unlink()
         self.assertEqual(helper.save_image(first), path)
-        self.assertTrue(path.is_file())
+        self.assertEqual(path.read_bytes(), first)
         self.assertFalse(list(self.cache_path.glob('.staging-*')))
 
     def test_stage_mode_never_types_or_requires_desktop(self):
