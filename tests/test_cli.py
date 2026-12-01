@@ -4731,11 +4731,18 @@ else:
         self.assertIn("argv: [npm, install, --global", playbook)
         self.assertIn("tags: [packages, npm, app-updates]", playbook)
         self.assertIn('packages.get("npm", [])', DOT.read_text())
-        self.assertIn("if not command_exists(package)", DOT.read_text())
+        self.assertIn('if not command_exists(catalog.get(package, {}).get("command", package))', DOT.read_text())
         package_scope = DOT.read_text().split("package_apply_selected =", 1)[1].split(
             "kde_system_apply_selected =", 1
         )[0]
         self.assertNotIn('"npm"', package_scope)
+
+    def test_kubuntu_profiles_manage_slidev(self):
+        module = runpy.run_path(str(DOT))
+        for profile in ("kubuntu-laptop", "kubuntu-desktop"):
+            self.assertIn("@slidev/cli", module["load_profile"](profile)["packages"]["npm"])
+        catalog = json.loads((ROOT / "packages/catalog.yml").read_text())
+        self.assertEqual(catalog["tools"]["@slidev/cli"], {"provider": "npm", "command": "slidev"})
 
     def test_linux_workstations_manage_herdr_with_homebrew(self):
         profile = json.loads((ROOT / "profiles/common-linux.yml").read_text())

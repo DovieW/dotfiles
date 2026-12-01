@@ -10815,7 +10815,11 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         if not command_exists("npm"):
             failures += not doctor_check("npm CLI packages", False, "npm is not installed")
         else:
-            missing_npm = [package for package in npm_packages if not command_exists(package)]
+            catalog = load_json(ROOT / "packages/catalog.yml").get("tools", {})
+            missing_npm = [
+                package for package in npm_packages
+                if not command_exists(catalog.get(package, {}).get("command", package))
+            ]
             failures += not doctor_check(
                 "npm CLI packages",
                 not missing_npm,
