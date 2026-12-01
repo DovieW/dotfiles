@@ -15,7 +15,16 @@
       "modern-web-guidance": "automatic"
     },
     "mcp": {},
-    "plugins": {},
+    "plugins": {
+      "accounting@openai-curated-remote": false,
+      "app-68f1afc5a6008191a701eaaab428816c@openai-curated-remote": false,
+      "cloud-environment@openai-curated-remote": false,
+      "code-review@openai-bundled": false,
+      "investment-banking@openai-curated-remote": false,
+      "work-pets@openai-curated-remote": false,
+      "plugin-management@openai-curated-remote": false,
+      "app-68d579f7b0948191a7da3124a3b560f7@openai-curated-remote": false
+    },
     "plugin_mcp": {},
     "skill_pins": {
       "modern-web-guidance": {
