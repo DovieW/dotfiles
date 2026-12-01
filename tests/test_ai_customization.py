@@ -101,6 +101,8 @@ class CustomizationTest(unittest.TestCase):
             status = app.status(self.manifest)
             self.assertEqual(status["manifest"], self.manifest)
             self.assertTrue(status["plugin_mcp"]["demo@market/demo_server"])
+            self.assertTrue(status["plugins"]["demo@market"])
+            self.assertTrue(status["plugin_installed"]["demo@market"])
 
     def test_integration_tool_policy_keeps_unrelated_filters(self):
         config = {"mcp_servers": {"demo": {"disabled_tools": ["keep_off", "read"], "enabled_tools": ["old"]}}}
@@ -226,6 +228,9 @@ class CustomizationTest(unittest.TestCase):
             self.manifest["shared"]["mcp"]["test"] = False
             self.manifest["shared"]["plugins"]["demo@market.example"] = False
             self.manifest["shared"]["plugins"]["absent@market.example"] = False
+            cached = app.codex / "plugins/cache/market.example/cached/1.0/.codex-plugin/plugin.json"
+            ai.atomic(cached, ai.encode({"name": "cached"}))
+            self.manifest["shared"]["plugins"]["cached@market.example"] = False
             app.apply(self.manifest, SOURCE, "first")
             app.apply(self.manifest, SOURCE, "first", check=True)
             text, parsed = app.config()
@@ -233,6 +238,8 @@ class CustomizationTest(unittest.TestCase):
             self.assertEqual(parsed["mcp_servers"]["test"]["url"], "http://localhost:8000")
             self.assertFalse(parsed["mcp_servers"]["test"]["enabled"])
             self.assertFalse(parsed["plugins"]["demo@market.example"]["enabled"])
+            self.assertFalse(parsed["plugins"]["cached@market.example"]["enabled"])
+            self.assertFalse(app.status(self.manifest)["plugins"]["cached@market.example"])
             self.assertNotIn("absent@market.example", parsed["plugins"])
             self.assertTrue(app.skill_target("dovie-android-control"))
             app.write_config(text, [(("model_reasoning_effort",), "high")])

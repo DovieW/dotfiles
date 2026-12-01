@@ -255,9 +255,11 @@ def setting(data, key, default=None):
     return data
 
 
-def tool_available(raw, key, plugin_servers=()):
+def tool_available(raw, key, plugin_servers=(), installed_plugins=()):
     if len(key) >= 4 and key[0] == "plugins" and key[2] == "mcp_servers":
         return key[1] in raw.get("plugins", {}) or f"{key[1]}/{key[3]}" in plugin_servers
+    if key[0] == "plugins" and key[1] in installed_plugins:
+        return True
     return key[0] not in ("mcp_servers", "plugins") or key[1] in raw.get(key[0], {})
 
 def tool_value(raw, key, wanted):
@@ -842,13 +844,6 @@ class Customization:
         guidance = self.codex / "AGENTS.md"
         installed_text = guidance.read_text() if guidance.is_file() else ""
         drift = {}
-        for key, wanted in tool_values(expected):
-            if not tool_available(raw, key):
-                continue
-            actual = tool_value(raw, key, wanted)
-            baseline = previous.get("settings", {}).get(".".join(key), ABSENT)
-            if baseline is not ABSENT and actual not in (baseline, wanted):
-                drift[".".join(key)] = actual
         if installed_text.strip() and installed_text != expected["instructions"] and (
             digest(installed_text) != previous.get("instructions")
         ):
@@ -872,12 +867,15 @@ class Customization:
         for folder in (self.codex / "plugins/cache").glob("*/*"):
             name = f"{folder.name}@{folder.parent.name}"
             try:
-                latest = max((p for p in folder.glob("*") if p.is_dir()),
+                manifest_path = max(folder.glob("*/.codex-plugin/plugin.json"),
                              key=lambda path: path.stat().st_mtime_ns, default=None)
-                if latest is None:
+                if manifest_path is None:
                     continue
+                plugin_manifest = load(manifest_path, {})
+                if not isinstance(plugin_manifest, dict):
+                    continue
+                latest = manifest_path.parents[1]
                 installed_plugins[name] = True
-                plugin_manifest = load(latest / ".codex-plugin/plugin.json", {})
                 path = (latest / (plugin_manifest.get("mcpServers") or ".mcp.json")).resolve()
                 if not path.is_relative_to(latest.resolve()):
                     continue
@@ -887,6 +885,14 @@ class Customization:
                         plugin_servers.setdefault(name, {}).setdefault(server, True)
             except (AttributeError, OSError, TypeError, ValueError):
                 continue
+        installed = {name for name, present in installed_plugins.items() if present}
+        for key, wanted in tool_values(expected):
+            if not tool_available(raw, key, installed_plugins=installed):
+                continue
+            actual = tool_value(raw, key, wanted)
+            baseline = previous.get("settings", {}).get(".".join(key), ABSENT)
+            if baseline is not ABSENT and actual not in (baseline, wanted):
+                drift[".".join(key)] = actual
         available_skills = {p.name: "unmanaged" for p in self.skills.glob("*") if (p / "SKILL.md").is_file()}
         skill_sources = {}
         for name in expected["skills"]:
@@ -920,7 +926,8 @@ class Customization:
             "plugin_installed": installed_plugins,
             "mcp": {k: v.get("enabled", True)
                                                for k, v in raw.get("mcp_servers", {}).items()},
-            "plugins": {k: v.get("enabled", True) for k, v in raw.get("plugins", {}).items() if k != "_default"},
+            "plugins": {name: tool_value(raw, ("plugins", name, "enabled"), True)
+                        for name in installed | (raw.get("plugins", {}).keys() - {"_default"})},
             "plugin_mcp": {f"{p}/{s}": v for p, servers in plugin_servers.items() for s, v in servers.items()},
             "hooks": sorted(set(hooks.get("hooks", {})) | (set(raw.get("hooks", {})) - {"state"})),
             "hook_entries": handlers,
@@ -1200,8 +1207,9 @@ class Customization:
         need("override" not in status["drift"], "Global AGENTS.override.md takes precedence. Review it first.")
         original, raw = self.config()
         changes = []
+        installed = {name for name, present in status["plugin_installed"].items() if present}
         for key, wanted in tool_values(expected):
-            if not tool_available(raw, key, status["plugin_mcp"]):
+            if not tool_available(raw, key, status["plugin_mcp"], installed):
                 continue  # Enablement policy cannot install entries.
             actual = tool_value(raw, key, wanted)
             if actual != wanted:
@@ -1255,7 +1263,8 @@ class Customization:
             "package_skills": {name: status["skill_sources"][name]
                                for name in PACKAGE_SKILL_LABELS if name in status["skill_sources"]},
             "settings": {".".join(key): tool_value(available, key, wanted)
-                         for key, wanted in tool_values(expected) if tool_available(available, key)},
+                         for key, wanted in tool_values(expected)
+                         if tool_available(available, key, installed_plugins=installed)},
             "skills": sorted(expected["skills"]),
         }))
 
@@ -1599,6 +1608,8 @@ class Customization:
         package_skills = {name: status["skill_sources"][name]
                           for name in PACKAGE_SKILL_LABELS if name in status["skill_sources"]}
         if (previous.get("revision") != published or status["drift"] or status["instructions_outdated"]
+                or any(status["plugins"].get(name, enabled) != enabled
+                       for name, enabled in self.instructions(status["manifest"])["plugins"].items())
                 or status.get("pinned_skills_outdated") or previous.get("package_skills") != package_skills):
             archive = self.git("archive", ref, REL).stdout
             with tempfile.TemporaryDirectory() as temp, tarfile.open(fileobj=io.BytesIO(archive)) as tar:

@@ -1593,9 +1593,8 @@ class Window(QWidget):
         if item is None:
             return
         name = item.text()
-        identity = name
+        identity = item.data(Qt.ItemDataRole.UserRole) or name
         if group == "hooks":
-            identity = item.data(Qt.ItemDataRole.UserRole)
             handler = self.tables["Hooks"].item(item.row(), 1)
             name = f"{name} ({handler.text()})"
         self.submit_entry("remove", group, identity, description=name)
@@ -1628,8 +1627,13 @@ class Window(QWidget):
         live = {self.data["profile"]: local, remote.get("profile"): remote.get(group, {})}
         shared = self.draft["shared"].get(group, {})
         hosts = self.draft["hosts"]
-        names = sorted(set(local) | set(remote.get(group, {})) | set(shared)
-                       | {name for p in hosts.values() for name in p.get(group, {})})
+        names = set(local) | set(remote.get(group, {})) | set(shared)
+        names.update(name for p in hosts.values() for name in p.get(group, {}))
+        plugin_titles = {}
+        if group == "plugins":
+            catalog = (remote.get("plugin_content", {}).get("plugins", {})
+                       | self.data.get("plugin_content", {}).get("plugins", {}))
+            plugin_titles = {identity: info.get("source") or identity for identity, info in catalog.items()}
         links = []
         if group == "skills":
             scopes = hosts if self.target == "shared" else (self.target,)
@@ -1642,8 +1646,10 @@ class Window(QWidget):
         table.setRowCount(len(names))
         lookup_group = "plugins" if group == "plugin_mcp" else group
         descriptions = remote.get("descriptions", {}).get(lookup_group, {}) | self.data.get("descriptions", {}).get(lookup_group, {})
-        for row, name in enumerate(names):
-            item = self.cell(name)
+        for row, name in enumerate(sorted(names, key=lambda name: (plugin_titles.get(name, name).casefold(), name))):
+            item = self.cell(plugin_titles.get(name, name))
+            if group == "plugins":
+                item.setData(Qt.ItemDataRole.UserRole, name)
             if group == "skills":
                 notes = [self.data.get("skill_sources", {}).get(name, "Local skill")]
                 notes.extend(f"Linked from {parent}" if name == child else f"Links to {child}"
@@ -1700,7 +1706,8 @@ class Window(QWidget):
         remote = self.data.get("peer_inventory", {})
         live = {self.data["profile"]: self.data[group], remote.get("profile"): remote.get(group, {})}
         for row in range(table.rowCount()):
-            if table.item(row, 0).text() == name:
+            item = table.item(row, 0)
+            if (item.data(Qt.ItemDataRole.UserRole) or item.text()) == name:
                 for col, host in enumerate(("kubuntu-desktop", "kubuntu-laptop"), 2):
                     value = self.draft["hosts"][host].get(group, {}).get(name, shared.get(name))
                     self.show_policy(table, row, col, value, live.get(host, {}).get(name))
