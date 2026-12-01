@@ -617,7 +617,7 @@ class Window(QWidget):
             table.setItem(row, 3, self.cell(label(peer[name]["enabled"]) if name in peer else "—"))
             combo = ComboBox()
             choices = [None, True, False]
-            combo.addItems(["Keep local" if self.target == "shared" else "Inherit", "On", "Off"])
+            self.add_policy_choices(combo, choices[1:])
             combo.setCurrentIndex(choices.index(self.section().get(group, {}).get(name)))
             combo.currentIndexChanged.connect(
                 lambda index, g=group, n=name: self.set_option(g, n, choices[index]))
@@ -1326,7 +1326,7 @@ class Window(QWidget):
                 rows.setItem(row, 0, name_item)
                 rows.setItem(row, 1, self.cell(label(info["enabled"])))
                 editor = ComboBox()
-                editor.addItems(["Keep local" if self.target == "shared" else "Inherit", "On", "Off"])
+                self.add_policy_choices(editor, choices[1:])
                 editor.setCurrentIndex(choices.index(self.section().get("tool_states", {}).get(key)))
                 editor.currentIndexChanged.connect(lambda index, k=key: edited.update({k: choices[index]}))
                 rows.setCellWidget(row, 2, editor)
@@ -1682,12 +1682,23 @@ class Window(QWidget):
                 continue
             combo = ComboBox()
             selections = [None, *options]
-            combo.addItems(["Keep local" if self.target == "shared" else "Inherit", *map(label, options)])
+            self.add_policy_choices(combo, options)
             combo.setCurrentIndex(selections.index(self.section().get(group, {}).get(name)))
             combo.currentIndexChanged.connect(
                 lambda index, g=group, n=name, modes=selections: self.set_option(g, n, modes[index]))
             table.setCellWidget(row, 4, combo)
         self.restore_context_order(table)
+
+    def add_policy_choices(self, combo, options):
+        if self.target == "shared":
+            title = "No sync policy"
+            detail = "Clear the AI Customization policy for both computers."
+        else:
+            title = "Inherit shared"
+            detail = "Clear this computer’s override and follow the shared policy, if one is set."
+        combo.addItems([title, *map(label, options)])
+        combo.setItemData(0, detail, Qt.ItemDataRole.ToolTipRole)
+        combo.setToolTip(f"{title} · {detail}")
 
     def set_option(self, group, name, value):
         section = self.section().setdefault(group, {})
