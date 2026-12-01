@@ -3,4 +3,5 @@ Description=Copy a full-screen screenshot immediately
 
 [Service]
 Type=exec
-ExecStart=%h/.local/bin/dot-capture-flameshot full
+TimeoutStopSec=6s
+ExecStart=%h/.local/bin/dot-capture-full-screen

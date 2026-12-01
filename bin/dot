@@ -2861,6 +2861,8 @@ def apply_direct(
             / ".config/systemd/user/dot-luna-assist-region.service",
             ROOT / "scripts/capture-active-window": Path.home()
             / ".local/bin/dot-capture-active-window",
+            ROOT / "scripts/capture-full-screen": Path.home()
+            / ".local/bin/dot-capture-full-screen",
             ROOT / "scripts/capture-flameshot": Path.home()
             / ".local/bin/dot-capture-flameshot",
             ROOT / "config/flameshot/flameshot.ini": Path.home()

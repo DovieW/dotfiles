@@ -4557,7 +4557,7 @@ else:
         self.assertNotIn('["systemctl", "--user", "reenable", copyq_unit]', cli)
         self.assertIn("(?:@ai )?", cli)
 
-    def test_kubuntu_routes_screenshot_shortcuts_to_flameshot(self):
+    def test_kubuntu_routes_screenshot_shortcuts(self):
         cli = DOT.read_text()
         shortcuts = (ROOT / "config/kde/.config/kglobalshortcutsrc").read_text()
         kwin = (ROOT / "config/kde/.config/kwinrc").read_text()
@@ -4617,7 +4617,8 @@ else:
         self.assertIn('"dot-luna-assist-region.service"', script)
         self.assertIn('"Alt+Print"', script)
         self.assertIn("dot-capture-flameshot region", region_service)
-        self.assertIn("dot-capture-flameshot full", full_service)
+        self.assertIn("dot-capture-full-screen", full_service)
+        self.assertIn('ROOT / "scripts/capture-full-screen"', cli)
         self.assertIn("flameshot gui --path", flameshot_capture)
         self.assertIn("flameshot full --path", flameshot_capture)
         self.assertIn("QT_QPA_PLATFORM=wayland", flameshot_capture)

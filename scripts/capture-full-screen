@@ -1,0 +1,154 @@
+#!/usr/bin/python3
+"""Publish KDE's full-desktop PNG directly to the Wayland clipboard."""
+
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import sys
+import time
+import uuid
+
+PORTAL = "org.freedesktop.portal.Desktop"
+DESKTOP = "/org/freedesktop/portal/desktop"
+REQUEST = "org.freedesktop.portal.Request"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+class CaptureError(RuntimeError):
+    pass
+
+
+def request_screenshot(gio, glib):
+    bus = gio.bus_get_sync(gio.BusType.SESSION)
+    loop = glib.MainLoop()
+    token = "dot_" + uuid.uuid4().hex
+    sender = bus.get_unique_name()[1:].replace(".", "_")
+    request = f"{DESKTOP}/request/{sender}/{token}"
+    response = None
+
+    def receive(_bus, _sender, _path, _interface, _signal, parameters, _data):
+        nonlocal response
+        response = parameters.unpack()
+        loop.quit()
+
+    def expire():
+        loop.quit()
+        return False
+
+    # Subscribe before sending to catch replies that arrive before Screenshot returns.
+    subscription = bus.signal_subscribe(
+        PORTAL, REQUEST, "Response", request, None, gio.DBusSignalFlags.NONE, receive, None
+    )
+    try:
+        handle = bus.call_sync(
+            PORTAL,
+            DESKTOP,
+            "org.freedesktop.portal.Screenshot",
+            "Screenshot",
+            glib.Variant("(sa{sv})", ("", {
+                "handle_token": glib.Variant("s", token),
+                "interactive": glib.Variant("b", False),
+            })),
+            glib.VariantType.new("(o)"),
+            gio.DBusCallFlags.NONE,
+            2000,
+            None,
+        ).unpack()[0]
+        if handle != request:
+            raise CaptureError("The screenshot portal returned an unexpected request handle.")
+
+        timer = glib.timeout_add(3000, expire)
+        loop.run()
+        if response is None:
+            try:
+                bus.call_sync(
+                    PORTAL, request, REQUEST, "Close", None, None,
+                    gio.DBusCallFlags.NONE, 500, None,
+                )
+            except glib.Error:
+                pass
+            raise CaptureError("The screenshot portal timed out.")
+        glib.source_remove(timer)
+    finally:
+        bus.signal_unsubscribe(subscription)
+
+    status, details = response
+    if status == 1:
+        return None
+    if status != 0 or not details.get("uri"):
+        raise CaptureError(f"The screenshot portal returned no image (status {status}).")
+    return details["uri"]
+
+
+def open_portal_png(path, pictures, started_ns):
+    # Plasma writes a timestamped PNG in Pictures. Open it before unlinking so
+    # wl-copy can keep reading it without putting a screenshot in the library.
+    if (
+        path.parent.resolve() != pictures.resolve()
+        or not re.fullmatch(r"Screenshot_[0-9]{8}_[0-9]{6}\.png", path.name)
+    ):
+        raise CaptureError("The screenshot portal returned an unexpected file location.")
+
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    stream = os.fdopen(fd, "rb", buffering=0)
+    try:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mtime_ns < started_ns
+        ):
+            raise CaptureError("The screenshot portal file is stale or is not owned by this user.")
+        if not os.path.samestat(info, path.lstat()):
+            raise CaptureError("The screenshot portal file changed before it could be opened.")
+        path.unlink()
+        if stream.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE or info.st_size <= len(PNG_SIGNATURE):
+            raise CaptureError("The screenshot portal did not return a PNG.")
+        stream.seek(0)
+        return stream
+    except (CaptureError, OSError):
+        stream.close()
+        raise
+
+
+def main():
+    stopping = False
+
+    def finish_in_flight_capture(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    # A rapid second Print restarts the unit. Let an in-flight request finish
+    # cleaning up its file before systemd starts the next capture.
+    signal.signal(signal.SIGTERM, finish_in_flight_capture)
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError:
+        fallback = Path(__file__).resolve().with_name("capture-flameshot")
+        print("Gio is unavailable. Using Flameshot for the full-screen capture.", file=sys.stderr, flush=True)
+        os.execv(fallback, [str(fallback), "full"])
+
+    try:
+        started_ns = time.time_ns()
+        uri = request_screenshot(Gio, GLib)
+        if uri is None:
+            return 0
+        file = Gio.File.new_for_uri(uri).get_path()
+        if file is None:
+            raise CaptureError("The screenshot portal did not return a local PNG.")
+        pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        with open_portal_png(Path(file), Path(pictures or Path.home() / "Pictures"), started_ns) as png:
+            if stopping:
+                return 0
+            print("Full-screen PNG ready from the KDE portal.", flush=True)
+            os.dup2(png.fileno(), 0)
+            os.execvp("wl-copy", ["wl-copy", "--foreground", "--type", "image/png"])
+    except (CaptureError, GLib.Error, OSError) as error:
+        print(f"Full-screen capture failed. {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

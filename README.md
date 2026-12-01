@@ -289,8 +289,12 @@ CopyQ replaces Klipper for searchable clipboard history. `Meta+V` opens the
 picker and Enter pastes the selected item. The picker remembers searches,
 shows single-line previews, and supports Vi navigation. Clipboard is the
 automatic history tab. Snippets, Prompts, and Notes are created once for
-items you want to organize yourself. Flameshot captures use a
-long-lived `wl-copy` owner so CopyQ can safely archive their PNG data.
+items you want to organize yourself.
+
+`Print Screen` copies the KDE screenshot portal's full-desktop PNG directly.
+`Alt+Print Screen` copies the active window through Spectacle.
+`Meta+Shift+S` uses Flameshot's region picker. Each capture keeps a `wl-copy`
+process alive so clipboard consumers can read the PNG after the capture app exits.
 
 `Meta+.` opens [jockel09/emoji-picker](https://github.com/jockel09/emoji-picker),
 a small on-demand Plasma/Wayland picker. It searches emoji, favorites, recents,
