@@ -20,6 +20,13 @@ var managedOptions = {
 var starterTabsSeeded = 'dotfiles/CopyQStarterTabsSeeded'
 
 function configureCopyQ(mode) {
+    if (mode === '--commands-only') {
+        installManagedCommands()
+        return
+    }
+
+    // Presentation restores may raise the limit to retain both histories.
+    managedOptions.maxitems = Math.max(managedOptions.maxitems, Number(str(config('maxitems'))))
     if (mode === '--check') {
         Object.keys(managedOptions).forEach(function(key) {
             if (str(config(key)) !== String(managedOptions[key]))

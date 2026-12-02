@@ -438,6 +438,19 @@ formats. Existing history is retained. The clipboard profile creates Snippets,
 Prompts, and Notes once per CopyQ profile. Later applies respect edits to
 those tabs.
 
+### CopyQ during a presentation
+
+From the dotfiles checkout, run `scripts/copyq-presentation start` on the
+computer giving the talk. The history shortcuts open a separate CopyQ profile
+that starts empty and shows clips copied during the presentation.
+
+Run `scripts/copyq-presentation stop` to prepend those clips to the regular
+Clipboard tab and restore the usual shortcuts. The merge verifies the order
+and contents of both histories and raises the local item limit if needed.
+`scripts/copyq-presentation status` reports the active mode. If a transition
+is interrupted, rerun `stop` to resume it. Finish the session before reapplying
+the clipboard dotfiles.
+
 **CopyQ history encryption** is enrolled separately on each Kubuntu machine.
 If setup reports a launcher update, close the picker and restart
 `dot-copyq.service` before enrolling. First use
