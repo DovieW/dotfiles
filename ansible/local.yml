@@ -669,6 +669,7 @@
         - kde
         - gestures
         - file-manager
+        - mpv
         - lockscreen
         - power
         - tmux
