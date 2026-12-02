@@ -51,6 +51,16 @@ actual level. The animation also applies to hardware volume keys.
 Apply with `bin/dot apply --profile kubuntu-laptop --tags audio-osd`, then
 log out and back in or restart the `plasma-plasmashell.service` user unit.
 
+## Closed-lid Bluetooth on the IdeaPad
+
+Closing the lid turns Bluetooth off when no Bluetooth device is connected.
+With a device connected, Bluetooth stays on and other devices can still connect.
+If the last device disconnects while the lid is closed, the watcher turns the
+radio off. Opening the lid restores only adapters the watcher turned off.
+
+Apply with `bin/dot apply --profile kubuntu-laptop --tags lid-bluetooth`.
+Check activity with `journalctl --user -u dot-lid-bluetooth.service`.
+
 ## Automatic volume reset
 
 On the Kubuntu desktop and laptop profiles, `dot-audio-mute.service` listens for

@@ -27,6 +27,11 @@
       when: dot_device_manifest.charge_schedule is defined
       tags: [config, power, charge-schedule]
 
+    - name: Manage idle Bluetooth power while the lid is closed
+      ansible.builtin.import_tasks: tasks/lid-bluetooth.yml
+      when: dot_device_manifest.bluetooth_off_when_closed_and_idle | default(false)
+      tags: [config, power, lid-bluetooth]
+
     - name: Configure Connection Check
       ansible.builtin.import_tasks: tasks/connection-check.yml
       when: dot_profile_data.features.kde | default(false)

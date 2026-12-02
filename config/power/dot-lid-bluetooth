@@ -1,0 +1,119 @@
+#!/usr/bin/python3
+"""Power down idle IdeaPad Bluetooth adapters until the lid reopens."""
+
+import logging
+import os
+from pathlib import Path
+
+ADAPTER = "org.bluez.Adapter1"
+DEVICE = "org.bluez.Device1"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+OBJECT_MANAGER = "org.freedesktop.DBus.ObjectManager"
+LID = Path("/proc/acpi/button/lid/LID0/state")
+
+
+def lid_closed():
+    state = LID.read_text().split()
+    if state not in (["state:", "open"], ["state:", "closed"]):
+        raise ValueError("could not determine lid state")
+    return state[-1] == "closed"
+
+
+def reconcile(closed, objects, state_dir, set_power):
+    if closed and any(DEVICE in obj and obj[DEVICE].get("Connected", True) for obj in objects.values()):
+        return
+
+    for path, interfaces in objects.items():
+        if ADAPTER not in interfaces:
+            continue
+        adapter = interfaces[ADAPTER]
+        # Adapter addresses survive BlueZ restarts and controller renumbering.
+        marker = state_dir / adapter["Address"].replace(":", "-")
+        powered = adapter["Powered"]
+        if adapter.get("PowerState") == "off-blocked":
+            marker.unlink(missing_ok=True)
+            continue
+        if adapter.get("PowerState") in ("on-disabling", "off-enabling"):
+            continue
+        if closed and powered:
+            # Write intent first so a watcher restart cannot lose the restoration.
+            owned = marker.exists()
+            marker.touch()
+            try:
+                set_power(path, False)
+            except Exception:
+                if not owned:
+                    marker.unlink(missing_ok=True)
+                raise
+            logging.info("Lid closed, powered off idle adapter %s", Path(path).name)
+        elif not closed and marker.exists():
+            if not powered:
+                set_power(path, True)
+                logging.info("Lid open, restored adapter %s", Path(path).name)
+            marker.unlink()
+
+
+def main():
+    from gi.repository import Gio, GLib
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    state_dir = Path(os.environ["STATE_DIRECTORY"])
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+    def bluez(path, interface, method, args=None):
+        return bus.call_sync("org.bluez", path, interface, method, args, None,
+                             Gio.DBusCallFlags.NO_AUTO_START, 5000, None)
+
+    def set_power(path, powered):
+        args = GLib.Variant("(ssv)", (ADAPTER, "Powered", GLib.Variant("b", powered)))
+        bluez(path, PROPERTIES, "Set", args)
+
+    def refresh(*_args):
+        try:
+            if lid_closed() or any(state_dir.iterdir()):
+                objects, = bluez("/", OBJECT_MANAGER, "GetManagedObjects").unpack()
+                reconcile(lid_closed(), objects, state_dir, set_power)
+        except GLib.Error as exc:
+            if Gio.DBusError.get_remote_error(exc) not in (
+                "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner",
+            ):
+                logging.warning("Bluetooth lid check failed: %s", exc.message)
+        except (OSError, ValueError, KeyError) as exc:
+            logging.warning("Bluetooth lid check failed: %s", exc)
+        return True
+
+    def properties_changed(_bus, _sender, _path, _iface, _signal, args):
+        _, changed, invalidated = args.unpack()
+        if any(key in changed or key in invalidated for key in ("LidIsClosed", "Powered", "PowerState")):
+            refresh()
+
+    def interfaces_added(_bus, _sender, _path, _iface, _signal, args):
+        if ADAPTER in args.unpack()[1]:
+            refresh()
+
+    def prepare_for_sleep(_bus, _sender, _path, _iface, _signal, args):
+        sleeping, = args.unpack()
+        if not sleeping:
+            refresh()
+
+    def subscribe(sender, interface, signal, path, arg0, callback):
+        bus.signal_subscribe(sender, interface, signal, path, arg0,
+                             Gio.DBusSignalFlags.NONE, callback)
+
+    subscribe("org.freedesktop.UPower", PROPERTIES, "PropertiesChanged",
+              "/org/freedesktop/UPower", "org.freedesktop.UPower", properties_changed)
+    subscribe("org.bluez", PROPERTIES, "PropertiesChanged", None, ADAPTER, properties_changed)
+    subscribe("org.bluez", OBJECT_MANAGER, "InterfacesAdded", "/", None, interfaces_added)
+    subscribe("org.bluez", DEVICE, "Disconnected", None, None, refresh)
+    subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+              "/org/freedesktop/login1", None, prepare_for_sleep)
+
+    refresh()
+    # Recover from a missed event or a transient D-Bus failure. The open-lid
+    # fast path does not query or start BlueZ when nothing needs restoring.
+    GLib.timeout_add_seconds(60, refresh)
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()

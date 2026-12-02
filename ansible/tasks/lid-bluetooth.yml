@@ -1,0 +1,27 @@
+---
+- name: Create Bluetooth lid watcher directories
+  ansible.builtin.file:
+    path: "{{ ansible_facts.user_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [.local/bin, .config/systemd/user]
+
+- name: Install the Bluetooth lid watcher and user unit
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/{{ item.src }}"
+    dest: "{{ ansible_facts.user_dir }}/{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: config/power/dot-lid-bluetooth, dest: .local/bin/dot-lid-bluetooth, mode: '0755'}
+    - {src: config/systemd/user/dot-lid-bluetooth.service, dest: .config/systemd/user/dot-lid-bluetooth.service,
+       mode: '0644'}
+  register: dot_lid_bluetooth_files
+
+- name: Enable idle Bluetooth power management
+  ansible.builtin.systemd_service:
+    name: dot-lid-bluetooth.service
+    scope: user
+    daemon_reload: "{{ dot_lid_bluetooth_files.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if dot_lid_bluetooth_files.changed else 'started' }}"
+  when: not ansible_check_mode

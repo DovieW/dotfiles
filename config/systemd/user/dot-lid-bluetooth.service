@@ -1,0 +1,15 @@
+[Unit]
+Description=Turn Bluetooth off when the lid is closed and no devices are connected
+ConditionPathExists=/proc/acpi/button/lid/LID0/state
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/dot-lid-bluetooth
+Restart=on-failure
+RestartSec=5s
+StateDirectory=dot-lid-bluetooth
+StateDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=default.target
