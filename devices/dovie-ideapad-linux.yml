@@ -5,6 +5,10 @@
   "finalized": true,
   "approved_tags": ["gpu", "meshcentral", "nomachine", "touchpad"],
   "bluetooth_off_when_closed_and_idle": true,
+  "wifi_preference": {
+    "profile": "Tangerine",
+    "autoconnect_priority": 10
+  },
   "charge_schedule": {
     "full_charge_windows": [
       {"days": [0, 1, 2, 3, 4, 5, 6], "start": "05:15", "ready": "06:00", "end": "08:00"},

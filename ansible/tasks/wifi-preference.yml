@@ -1,0 +1,44 @@
+---
+- name: Read the preferred NetworkManager profile
+  ansible.builtin.command:
+    argv:
+      - nmcli
+      - --get-values
+      - connection.uuid,connection.type,802-11-wireless.ssid,connection.autoconnect-priority
+      - connection
+      - show
+      - id
+      - "{{ dot_device_manifest.wifi_preference.profile }}"
+  register: dot_wifi_profile
+  check_mode: false
+  changed_when: false
+  failed_when: dot_wifi_profile.rc not in [0, 10]
+
+- name: Report that the preferred Wi-Fi profile is absent
+  ansible.builtin.debug:
+    msg: "Save the {{ dot_device_manifest.wifi_preference.profile }} Wi-Fi profile, then rerun the wifi-preference tag."
+  when: dot_wifi_profile.rc == 10
+
+- name: Set autoconnect priority on the saved Wi-Fi profile
+  when: dot_wifi_profile.rc == 0
+  block:
+    - name: Verify the preferred profile identifies one matching Wi-Fi network
+      ansible.builtin.assert:
+        that:
+          - dot_wifi_profile.stdout_lines | length == 4
+          - dot_wifi_profile.stdout_lines[1] == '802-11-wireless'
+          - dot_wifi_profile.stdout_lines[2] == dot_device_manifest.wifi_preference.profile
+        fail_msg: "The preferred NetworkManager profile must match exactly one Wi-Fi network with the same SSID."
+
+    - name: Update the preferred Wi-Fi profile without reconnecting
+      ansible.builtin.command:
+        argv:
+          - nmcli
+          - connection
+          - modify
+          - uuid
+          - "{{ dot_wifi_profile.stdout_lines[0] }}"
+          - connection.autoconnect-priority
+          - "{{ dot_device_manifest.wifi_preference.autoconnect_priority | string }}"
+      changed_when: true
+      when: dot_wifi_profile.stdout_lines[3] | int != dot_device_manifest.wifi_preference.autoconnect_priority
