@@ -2335,7 +2335,9 @@ def configure_mpv(*, check: bool) -> int:
     video_types = [mime_type for mime_type in mime_types.split(";") if mime_type.startswith("video/")]
     destinations = {
         config / relative: ROOT / "config/mpv" / relative
-        for relative in ("input.conf", "mpv.conf", "script-opts/thumbfast.conf")
+        for relative in (
+            "input.conf", "mpv.conf", "script-opts/thumbfast.conf", "scripts/uosc-video-margins.lua",
+        )
     }
     links = {
         config / relative: release / relative
