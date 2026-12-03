@@ -2,6 +2,7 @@
 
 Search the Start menu for **Instant Connect**. Click a Wi-Fi network or paired
 Bluetooth device to connect immediately.
+If the selected laptop radio is off, Instant Connect turns it on before connecting.
 
 Turn on **Auto-close after connecting** to close the window when the selected
 network or device is connected. Instant Connect remembers this setting and

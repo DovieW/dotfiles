@@ -52,6 +52,26 @@ def connect_wifi(progress, name, uuid):
     )
     if uuid in active.stdout.splitlines():
         return Connected(f"Already connected to {name}.")
+
+    radio = subprocess.run(
+        ["nmcli", "-t", "-f", "WIFI-HW,WIFI", "radio"],
+        capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C"},
+    )
+    if radio.returncode:
+        return f"Could not check laptop Wi-Fi.\n\n{radio.stderr.strip()}"
+    hardware, _, enabled = radio.stdout.strip().partition(":")
+    if hardware == "disabled":
+        return "Laptop Wi-Fi is hardware-blocked. Check the wireless switch."
+    if hardware != "enabled":
+        return "No usable Wi-Fi adapter found."
+    if enabled != "enabled":
+        progress("Turning on laptop Wi-Fi…")
+        result = subprocess.run(
+            ["nmcli", "radio", "wifi", "on"], capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode:
+            return f"Could not turn on laptop Wi-Fi.\n\n{result.stderr.strip()}"
+
     progress(f"Scanning for {name}…")
     # A scan may be throttled or unavailable; connection activation can still succeed.
     subprocess.run(
@@ -233,9 +253,20 @@ def connect_bluetooth(progress, name, path, *, phone_handoff=True):
                 return f"{name} is no longer available as a paired device. Select Refresh."
             if device.get("Connected"):
                 return Connected(f"Already connected to {name}.")
-            adapter = objects.get(device["Adapter"], {}).get(ADAPTER, {})
+            adapter_path = device["Adapter"]
+            adapter = objects.get(adapter_path, {}).get(ADAPTER)
+            if adapter is None:
+                return "No Bluetooth adapter found for this device. Select Refresh devices."
             if not adapter.get("Powered"):
-                return "Turn on Bluetooth in System Settings, then try again."
+                progress("Turning on laptop Bluetooth…")
+                adapter_proxy = bus.get_object("org.bluez", adapter_path, introspect=False)
+                adapter_properties = dbus.Interface(adapter_proxy, "org.freedesktop.DBus.Properties")
+                try:
+                    adapter_properties.Set(ADAPTER, "Powered", dbus.Boolean(True), signature="ssv", timeout=8)
+                    if not adapter_properties.Get(ADAPTER, "Powered", timeout=5):
+                        return "Laptop Bluetooth stayed off. Check for a wireless block and retry."
+                except dbus.DBusException as error:
+                    return f"Could not turn on laptop Bluetooth.\n\n{error.get_dbus_message()}"
 
             if phone_handoff:
                 handoff_error = release_phone_earbuds(progress, device["Address"])
@@ -247,7 +278,7 @@ def connect_bluetooth(progress, name, path, *, phone_handoff=True):
             properties = dbus.Interface(proxy, "org.freedesktop.DBus.Properties")
             return recover_bluetooth(
                 progress, name, interface, properties, A2DP_SINK in device.get("UUIDs", ()),
-                lambda: reset_idle_adapter(bus, device["Adapter"]),
+                lambda: reset_idle_adapter(bus, adapter_path),
             )
     except dbus.DBusException as error:
         return f"Could not connect to {name}.\n\n{error.get_dbus_message()}"
