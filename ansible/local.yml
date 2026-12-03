@@ -1074,6 +1074,42 @@
       when: dot_device_manifest.sleep_safety is not defined
       tags: [config, power]
 
+    - name: Refresh stale Codex connections on the managed IdeaPad
+      become: true
+      when: (dot_device_manifest.device_id | default('')) == 'dovie-ideapad-linux'
+      tags: [config, power, codex_reconnect]
+      block:
+        - name: Create the dotfiles system helper directory
+          ansible.builtin.file:
+            path: /usr/local/libexec/dotfiles
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Install the Codex reconnect helper
+          ansible.builtin.copy:
+            src: "{{ dot_repo }}/config/power/dot-codex-reconnect"
+            dest: /usr/local/libexec/dotfiles/dot-codex-reconnect
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Register the Codex sleep and Wi-Fi hooks
+          ansible.builtin.file:
+            src: "{{ item.src }}"
+            dest: "{{ item.dest }}"
+            state: link
+            owner: root
+            group: root
+          loop:
+            - src: /usr/local/libexec/dotfiles/dot-codex-reconnect
+              dest: /usr/lib/systemd/system-sleep/dot-codex-reconnect
+            - src: /usr/local/libexec/dotfiles/dot-codex-reconnect
+              dest: /etc/NetworkManager/dispatcher.d/90-dot-codex-reconnect
+            - src: /etc/NetworkManager/dispatcher.d/90-dot-codex-reconnect
+              dest: /etc/NetworkManager/dispatcher.d/pre-down.d/90-dot-codex-reconnect
+
     - name: Disable AC adapter wake on the managed IdeaPad
       become: true
       when: (dot_device_manifest.device_id | default('')) == 'dovie-ideapad-linux'
