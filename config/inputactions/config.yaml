@@ -63,4 +63,7 @@ touchpad:
       fingers: 4
       direction: down
       actions:
-        - command: $HOME/.local/bin/dot-show-desktop show
+        - one:
+            - conditions: $window_class == org.remmina.Remmina
+              plasma_shortcut: kwin,Window Minimize
+            - command: $HOME/.local/bin/dot-show-desktop show
