@@ -1,0 +1,35 @@
+---
+- name: Create Wi-Fi resume helper directories
+  ansible.builtin.file:
+    path: "{{ ansible_facts.user_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [.local/bin, .config/systemd/user]
+
+- name: Install the Wi-Fi resume helper
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/{{ item.src }}"
+    dest: "{{ ansible_facts.user_dir }}/{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: config/power/dot-wifi-resume, dest: .local/bin/dot-wifi-resume, mode: '0755'}
+    - src: config/systemd/user/dot-wifi-resume.service
+      dest: .config/systemd/user/dot-wifi-resume.service
+      mode: "0644"
+  register: dot_wifi_resume_files
+
+- name: Install the device's Wi-Fi fallback order
+  ansible.builtin.copy:
+    content: "{{ dot_device_manifest.wifi_preference.resume_fallbacks | to_json }}\n"
+    dest: "{{ ansible_facts.user_dir }}/.config/dot-wifi-resume.json"
+    mode: "0644"
+  register: dot_wifi_resume_config
+
+- name: Enable the Wi-Fi resume helper
+  ansible.builtin.systemd_service:
+    name: dot-wifi-resume.service
+    scope: user
+    daemon_reload: "{{ dot_wifi_resume_files.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if dot_wifi_resume_files.changed or dot_wifi_resume_config.changed else 'started' }}"
+  when: not ansible_check_mode

@@ -1,0 +1,11 @@
+[Unit]
+Description=Try the last saved Wi-Fi connection after resume
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/dot-wifi-resume %h/.config/dot-wifi-resume.json
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

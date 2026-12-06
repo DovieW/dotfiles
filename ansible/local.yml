@@ -42,6 +42,11 @@
       when: dot_device_manifest.wifi_preference is defined
       tags: [config, wifi-preference]
 
+    - name: Reconnect Wi-Fi early after resume
+      ansible.builtin.import_tasks: tasks/wifi-resume.yml
+      when: (dot_device_manifest.wifi_preference | default({})).resume_fallbacks is defined
+      tags: [config, wifi-resume]
+
     - name: Configure the IdeaPad Instant Connect key
       ansible.builtin.import_tasks: tasks/instant-connect-key.yml
       when:

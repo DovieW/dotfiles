@@ -8,7 +8,8 @@
   "local_screen_brightness_keys": true,
   "wifi_preference": {
     "profile": "Tangerine",
-    "autoconnect_priority": 10
+    "autoconnect_priority": 10,
+    "resume_fallbacks": ["Tangerine", "green"]
   },
   "charge_schedule": {
     "full_charge_windows": [
