@@ -1,0 +1,16 @@
+{
+  "Profile name": "Dovie's Dictation side key",
+  "Work profile policies": {
+    "Enable work profile policies": true,
+    "Device Key Mapping": {
+      "Enable Key Mapping": true,
+      "Side Key Mapping for specific application": {
+        "Package Name": "com.doview.dictation.debug",
+        "Select Key Action": "Press and Hold",
+        "Use Samsung Intent": false,
+        "Intent for Key press": "com.doview.dictation.action.KNOX_SIDE_KEY_PRESS",
+        "Intent for Key release": "com.doview.dictation.action.KNOX_SIDE_KEY_RELEASE"
+      }
+    }
+  }
+}
