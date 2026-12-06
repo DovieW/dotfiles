@@ -269,6 +269,7 @@ settings = {
     "ignore-tls-errors": "0",
     "authentication level": fields.get("authentication level", "0"),
     "sharesmartcard": "0",
+    "sharewebauthn": "1",
     "shareprinter": "0",
     "microphone": "sys:pulse",
 }
