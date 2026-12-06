@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+case "${1:-}" in
+  1|2|3) ;;
+  *) exit 2 ;;
+esac
+
+bus=/run/user/{{ ansible_facts.user_uid }}/bus
+[ -S "$bus" ] || exit 0
+
+# Keyd runs as root. Connect to KWin as the configured desktop user.
+exec /usr/sbin/runuser -u {{ ansible_facts.user_id | quote }} -- /usr/bin/env \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" /usr/bin/qdbus6 \
+  org.kde.KWin /KWin org.kde.KWin.setCurrentDesktop "$1"

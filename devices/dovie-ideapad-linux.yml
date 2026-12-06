@@ -6,6 +6,7 @@
   "approved_tags": ["gpu", "meshcentral", "nomachine", "touchpad"],
   "bluetooth_off_when_closed_and_idle": true,
   "local_screen_brightness_keys": true,
+  "local_virtual_desktop_keys": true,
   "wifi_preference": {
     "profile": "Tangerine",
     "autoconnect_priority": 10,

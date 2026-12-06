@@ -17,6 +17,16 @@
     mode: "0755"
   when: dot_device_manifest.local_screen_brightness_keys | default(false)
 
+- name: Install the local virtual desktop action
+  become: true
+  ansible.builtin.template:
+    src: "{{ dot_repo }}/config/keyd/dot-keyd-desktop"
+    dest: /usr/local/bin/dot-keyd-desktop
+    owner: root
+    group: root
+    mode: "0755"
+  when: dot_device_manifest.local_virtual_desktop_keys | default(false)
+
 - name: Install the managed keyboard mappings
   become: true
   ansible.builtin.template:
