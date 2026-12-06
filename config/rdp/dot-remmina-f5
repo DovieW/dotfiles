@@ -297,10 +297,27 @@ profile.write_text(
 )
 profile.chmod(0o600)
 
+remmina_command = ["remmina", "--connect", str(profile)]
+remmina_environment = os.environ.copy()
+freerdp_lib = (
+    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    / "dotfiles/remmina-freerdp"
+)
+if (freerdp_lib / "libfreerdp-client3.so.3").is_file():
+    # A local override can supply a FreeRDP build with the WebAuthn channel.
+    # Use a separate application ID so the system tray cannot take over the
+    # connection with the distro libraries it already loaded.
+    remmina_command.append("--gapplication-app-id=org.remmina.Remmina.F5")
+    library_path = remmina_environment.get("LD_LIBRARY_PATH")
+    remmina_environment["LD_LIBRARY_PATH"] = (
+        f"{freerdp_lib}:{library_path}" if library_path else str(freerdp_lib)
+    )
+
 try:
     completed = subprocess.run(
-        ["remmina", "--connect", str(profile)],
+        remmina_command,
         check=False,
+        env=remmina_environment,
     )
     # An already-running Remmina instance receives the file over its
     # single-instance channel and returns immediately. Give it time to parse

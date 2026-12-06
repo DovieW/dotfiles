@@ -191,11 +191,16 @@
   fake_bin="$BATS_TEST_TMPDIR/remmina-bin"
   fake_configure="$BATS_TEST_TMPDIR/configure-remmina"
   captured_profile="$BATS_TEST_TMPDIR/remmina-profile"
+  captured_client="$BATS_TEST_TMPDIR/remmina-client"
+  config_home="$BATS_TEST_TMPDIR/config"
+  freerdp_lib="$config_home/dotfiles/remmina-freerdp"
   runtime_dir="$BATS_TEST_TMPDIR/runtime"
   rdp_file="$BATS_TEST_TMPDIR/f5-launch.rdp"
-  mkdir -p "$fake_bin" "$runtime_dir"
+  mkdir -p "$fake_bin" "$runtime_dir" "$freerdp_lib"
+  touch "$freerdp_lib/libfreerdp-client3.so.3"
   printf '%s\n' \
     '#!/usr/bin/env bash' \
+    'printf "%s\n" "$3" "$LD_LIBRARY_PATH" >"$DOT_TEST_REMMINA_CLIENT"' \
     'cp "$2" "$DOT_TEST_REMMINA_PROFILE"' >"$fake_bin/remmina"
   chmod +x "$fake_bin/remmina"
   printf '#!/bin/sh\nexit 0\n' >"$fake_configure"
@@ -209,12 +214,16 @@
     'authentication level:i:0' >"$rdp_file"
 
   run env PATH="$fake_bin:$PATH" \
+    XDG_CONFIG_HOME="$config_home" LD_LIBRARY_PATH= \
     XDG_RUNTIME_DIR="$runtime_dir" \
+    DOT_TEST_REMMINA_CLIENT="$captured_client" \
     DOT_TEST_REMMINA_PROFILE="$captured_profile" \
     DOT_REMMINA_CONFIGURE="$fake_configure" \
     "$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5" "$rdp_file"
 
   [ "$status" -eq 0 ]
+  grep -Fxq -- "--gapplication-app-id=org.remmina.Remmina.F5" "$captured_client"
+  grep -Fxq "$freerdp_lib" "$captured_client"
   grep -Fxq "server=remote.example.test" "$captured_profile"
   grep -Fxq "gateway_server=gateway.example.test" "$captured_profile"
   grep -Fxq "gatewayaccesstoken=one-time-token" "$captured_profile"
