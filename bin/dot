@@ -1872,6 +1872,8 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
         "KWin",
         "Quick Tile Window to the Top",
     )
+    window_screen_up = ("kwin", "Window One Screen Up", "KWin", "Move Window One Screen Up")
+    window_screen_down = ("kwin", "Window One Screen Down", "KWin", "Move Window One Screen Down")
     system_monitor = (
         # Plasma registers this desktop launcher under KGlobalAccel's unique
         # component name, which replaces dots with underscores but preserves
@@ -2001,6 +2003,8 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
         # Release Meta+Up from top-edge tiling before assigning maximize.
         quick_tile_top: [0],
         maximize_window: [285212691, 285212694],
+        window_screen_up: [0x13000013],  # Meta+Shift+Up
+        window_screen_down: [0x13000015],  # Meta+Shift+Down
         # Reserve ordinary and reverse window cycling for Alt+Tab.
         walk_windows: [150994945],
         walk_windows_reverse: [184549377],
