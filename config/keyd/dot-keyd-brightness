@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+case "${1:-}" in
+  down|up)
+    component=kwin
+    action="dot-brightness-$1"
+    ;;
+  down-small)
+    component=org_kde_powerdevil
+    action='Decrease Screen Brightness Small'
+    ;;
+  up-small)
+    component=org_kde_powerdevil
+    action='Increase Screen Brightness Small'
+    ;;
+  *) exit 2 ;;
+esac
+
+bus=/run/user/{{ ansible_facts.user_uid }}/bus
+[ -S "$bus" ] || exit 0
+
+# Keyd runs as root. Connect to Plasma as the configured desktop user.
+exec /usr/sbin/runuser -u {{ ansible_facts.user_id | quote }} -- /usr/bin/env \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" /usr/bin/qdbus6 \
+  org.kde.kglobalaccel "/component/$component" \
+  org.kde.kglobalaccel.Component.invokeShortcut "$action"

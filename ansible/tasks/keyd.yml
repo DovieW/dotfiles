@@ -7,9 +7,19 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Install the Copilot-to-Right-Control mapping
+- name: Install the local screen brightness action
   become: true
-  ansible.builtin.copy:
+  ansible.builtin.template:
+    src: "{{ dot_repo }}/config/keyd/dot-keyd-brightness"
+    dest: /usr/local/bin/dot-keyd-brightness
+    owner: root
+    group: root
+    mode: "0755"
+  when: dot_device_manifest.local_screen_brightness_keys | default(false)
+
+- name: Install the managed keyboard mappings
+  become: true
+  ansible.builtin.template:
     src: "{{ dot_repo }}/config/keyd/copilot-right-control.conf"
     dest: /etc/keyd/copilot-right-control.conf
     owner: root
