@@ -3540,6 +3540,9 @@ def apply_direct(
                 "dot-hardware-keys": (
                     "dot-brightness-down",
                     "dot-brightness-up",
+                    "dot-toggle-remmina-1",
+                    "dot-toggle-remmina-2",
+                    "dot-toggle-remmina-3",
                 ),
                 "dot-obsidian": (),
                 "dot-window-desktop": (

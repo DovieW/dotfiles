@@ -41,3 +41,48 @@ registerShortcut(
     "Monitor Brightness Up",
     function () { adjustScreenBrightness(1); }
 );
+
+const minimizedRemmina = new Map();
+
+function toggleRemminaOnDesktop(number) {
+    const desktop = workspace.currentDesktop;
+    const target = workspace.desktops[number - 1];
+    if (!target || target.id !== desktop.id) {
+        return;
+    }
+
+    const active = workspace.activeWindow;
+    if (active && active.normalWindow && active.minimizable &&
+        active.resourceClass.toString() === "org.remmina.Remmina" &&
+        active.caption !== "Remmina Remote Desktop Client") {
+        minimizedRemmina.set(desktop.id, active.internalId.toString());
+        active.minimized = true;
+        return;
+    }
+
+    const windowId = minimizedRemmina.get(desktop.id);
+    if (!windowId) {
+        return;
+    }
+    minimizedRemmina.delete(desktop.id);
+
+    const window = workspace.windowList().find(candidate =>
+        candidate.internalId.toString() === windowId && candidate.minimized &&
+        (candidate.onAllDesktops || candidate.desktops.some(item => item.id === desktop.id)) &&
+        (candidate.activities.length === 0 || candidate.activities.includes(workspace.currentActivity))
+    );
+    if (window) {
+        window.minimized = false;
+        workspace.raiseWindow(window);
+        workspace.activeWindow = window;
+    }
+}
+
+for (const desktop of [1, 2, 3]) {
+    registerShortcut(
+        "dot-toggle-remmina-" + desktop,
+        "Toggle Remmina on Desktop " + desktop,
+        "",
+        () => toggleRemminaOnDesktop(desktop)
+    );
+}
