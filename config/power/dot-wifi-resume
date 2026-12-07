@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Try saved Wi-Fi profiles once after an open-lid resume."""
+"""Try saved Wi-Fi profiles after resume or an awake lid open."""
 
 import json
 import logging
@@ -10,17 +10,20 @@ from time import monotonic
 
 LOGIN = "org.freedesktop.login1"
 LOGIN_PATH = "/org/freedesktop/login1"
+UPOWER = "org.freedesktop.UPower"
+UPOWER_PATH = "/org/freedesktop/UPower"
 NM = "org.freedesktop.NetworkManager"
 NM_PATH = "/org/freedesktop/NetworkManager"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 WIFI = 2
 DISCONNECTED = 30
+CONFIG = 50
 ACTIVATED = 100
 DEACTIVATING = 110
 FAILED = 120
-DEACTIVATED = 4
 READY_SECONDS = 2.5
-ATTEMPT_SECONDS = 4.0
+FALLBACK_SECONDS = 4.0
+OBSERVE_SECONDS = 12.0
 
 
 def profile_order(rows, fallbacks):
@@ -28,13 +31,13 @@ def profile_order(rows, fallbacks):
     for row in rows.splitlines():
         fields = row.split(":", 3)
         if len(fields) == 4 and fields[1] == "802-11-wireless" and fields[2].isdigit():
-            uuid, _, timestamp, name = fields
-            profiles.append((int(timestamp), uuid, name))
+            path, _, timestamp, name = fields
+            profiles.append((int(timestamp), path, name))
 
     profiles.sort(reverse=True)
-    candidates = [(uuid, name) for timestamp, uuid, name in profiles[:1] if timestamp > 0]
+    candidates = [(path, name) for timestamp, path, name in profiles[:1] if timestamp > 0]
     for fallback in fallbacks:
-        match = next(((uuid, name) for _, uuid, name in profiles if name == fallback), None)
+        match = next(((path, name) for _, path, name in profiles if name == fallback), None)
         if match is not None and match not in candidates:
             candidates.append(match)
     return candidates
@@ -68,51 +71,40 @@ class Network:
         devices, = self.call(NM, NM_PATH, NM, "GetDevices")
         return [path for path in devices if self.get(NM, path, NM + ".Device", "DeviceType") == WIFI]
 
-    def device_state(self, device):
-        return self.get(NM, device, NM + ".Device", "State")
+    def device(self, path):
+        properties, = self.call(NM, path, PROPERTIES, "GetAll", "(s)", (NM + ".Device",))
+        return properties
 
-    def activation_ended(self, active):
-        try:
-            return self.get(NM, active, NM + ".Connection.Active", "State") == DEACTIVATED
-        except self.glib.Error as exc:
-            if self.gio.DBusError.get_remote_error(exc) in (
-                "org.freedesktop.DBus.Error.UnknownObject",
-                "org.freedesktop.DBus.Error.UnknownMethod",
-            ):
-                return True
-            raise
+    def has_observed_ap(self, device):
+        ap = self.get(NM, device, NM + ".Device.Wireless", "ActiveAccessPoint")
+        # NetworkManager can create a placeholder AP for an explicit request.
+        return ap != "/" and self.get(NM, ap, NM + ".AccessPoint", "LastSeen") >= 0
 
-    def activate(self, uuid, device):
-        settings, = self.call(
-            NM, NM_PATH + "/Settings", NM + ".Settings", "GetConnectionByUuid", "(s)", (uuid,),
-        )
+    def activate(self, settings, device):
         active, = self.call(NM, NM_PATH, NM, "ActivateConnection", "(ooo)", (settings, device, "/"))
         return active
-
-    def deactivate(self, active):
-        self.call(NM, NM_PATH, NM, "DeactivateConnection", "(o)", (active,))
 
     @staticmethod
     def candidates(fallbacks):
         result = subprocess.run(
-            ["nmcli", "-t", "--escape", "no", "-f", "UUID,TYPE,TIMESTAMP,NAME", "connection", "show"],
+            ["nmcli", "-t", "--escape", "no", "-f", "DBUS-PATH,TYPE,TIMESTAMP,NAME", "connection", "show"],
             capture_output=True, check=True, text=True, timeout=1,
         )
         return profile_order(result.stdout, fallbacks)
 
 
-class Resume:
-    def __init__(self, network, fallbacks, errors, clock=monotonic):
+class Reconnect:
+    def __init__(self, network, fallbacks, errors, trigger, clock=monotonic):
         self.network = network
         self.fallbacks = fallbacks
         self.errors = errors
+        self.trigger = trigger
         self.clock = clock
         self.started = clock()
         self.ready_by = self.started + READY_SECONDS
         self.device = None
         self.pending = None
         self.active = None
-        self.settle_by = None
 
     def tick(self):
         now = self.clock()
@@ -126,44 +118,62 @@ class Resume:
                 return not devices and now < self.ready_by
             self.device, = devices
 
-        state = self.network.device_state(self.device)
+        device = self.network.device(self.device)
+        if not device["Autoconnect"]:
+            return False
+        state = device["State"]
         if state == ACTIVATED:
             if self.active is not None:
-                logging.info("Wi-Fi connected %.2fs after resume", now - self.started)
+                logging.info("Wi-Fi connected %.2fs after %s", now - self.started, self.trigger)
             return False
-
-        if self.active is not None:
-            ended = self.network.activation_ended(self.active)
-            if not ended and now < self.attempt_by:
-                return True
-            if not ended:
-                # This is the active object returned by our request, even if a
-                # user or NetworkManager has since started another connection.
-                self.network.deactivate(self.active)
-            self.active = None
-            self.settle_by = self.clock() + 0.75
+        if now >= self.started + OBSERVE_SECONDS:
+            return False
+        initial_attempt = self.pending is None
+        if initial_attempt:
+            if state != DISCONNECTED:
+                return state < DISCONNECTED and now < self.ready_by
+            self.pending = self.network.candidates(self.fallbacks)
+            if not self.pending:
+                return False
+            candidate = self.pending[0]
+        elif not self.pending:
+            return state != DISCONNECTED and device["ActiveConnection"] == self.active
+        elif state in (DEACTIVATING, FAILED):
             return True
+        elif state < DISCONNECTED:
+            return now < self.ready_by
+        else:
+            available = device["AvailableConnections"]
+            if state != DISCONNECTED:
+                if device["ActiveConnection"] != self.active:
+                    return False
+                if state > CONFIG or now < self.fallback_at:
+                    return True
+            candidate = next((item for item in self.pending if item[0] in available), None)
+            if candidate is None:
+                return True
+            if state != DISCONNECTED and self.network.has_observed_ap(self.device):
+                return True
 
-        if state != DISCONNECTED:
-            if self.settle_by is not None and state in (DEACTIVATING, FAILED):
-                return now < self.settle_by
-            return state < DISCONNECTED and now < self.ready_by
-
-        if self.pending is None:
-            self.pending = iter(self.network.candidates(self.fallbacks))
-        candidate = next(self.pending, None)
-        if candidate is None:
+        profile, name = candidate
+        # Recheck ownership and state after reading profiles or scan results.
+        current = self.network.device(self.device)
+        if not current["Autoconnect"] or current["State"] != state:
+            return True
+        if current["ActiveConnection"] != device["ActiveConnection"]:
             return False
-        uuid, name = candidate
-        if self.network.device_state(self.device) != DISCONNECTED:
-            return False
+        if not initial_attempt and profile not in current["AvailableConnections"]:
+            return True
+        self.pending.remove(candidate)
         try:
-            self.active = self.network.activate(uuid, self.device)
+            self.active = self.network.activate(profile, self.device)
         except self.errors as exc:
             logging.info("Could not start Wi-Fi profile %s: %s", name, exc)
         else:
-            self.attempt_by = self.clock() + ATTEMPT_SECONDS
-            logging.info("Trying Wi-Fi profile %s %.2fs after resume", name, self.clock() - self.started)
+            self.fallback_at = self.clock() + FALLBACK_SECONDS
+            # ActivateConnection replaces an owned attempt without marking
+            # the old profile as manually disconnected.
+            logging.info("Trying Wi-Fi profile %s %.2fs after %s", name, self.clock() - self.started, self.trigger)
         return True
 
 
@@ -175,21 +185,16 @@ def main(config):
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     network = Network(Gio, GLib, bus)
     timer = None
+    sleeping = False
 
-    def prepare_for_sleep(_bus, _sender, _path, _iface, _signal, args):
+    def reconnect(trigger):
         nonlocal timer
-        if timer is not None:
-            GLib.source_remove(timer)
-            timer = None
-        sleeping, = args.unpack()
-        if sleeping:
-            return
-        resume = Resume(network, fallbacks, (GLib.Error,))
+        attempt = Reconnect(network, fallbacks, (GLib.Error,), trigger)
 
         def tick():
             nonlocal timer
             try:
-                if resume.tick():
+                if attempt.tick():
                     return GLib.SOURCE_CONTINUE
             except (GLib.Error, OSError, subprocess.SubprocessError) as exc:
                 logging.info("Leaving Wi-Fi to NetworkManager: %s", exc)
@@ -199,9 +204,27 @@ def main(config):
         if tick():
             timer = GLib.timeout_add(125, tick)
 
+    def prepare_for_sleep(_bus, _sender, _path, _iface, _signal, args):
+        nonlocal timer, sleeping
+        if timer is not None:
+            GLib.source_remove(timer)
+            timer = None
+        sleeping, = args.unpack()
+        if not sleeping:
+            reconnect("resume")
+
+    def lid_changed(_bus, _sender, _path, _iface, _signal, args):
+        _, changed, _ = args.unpack()
+        if changed.get("LidIsClosed") is False and not sleeping and timer is None:
+            reconnect("lid open")
+
     bus.signal_subscribe(
         LOGIN, LOGIN + ".Manager", "PrepareForSleep", LOGIN_PATH, None,
         Gio.DBusSignalFlags.NONE, prepare_for_sleep,
+    )
+    bus.signal_subscribe(
+        UPOWER, PROPERTIES, "PropertiesChanged", UPOWER_PATH, UPOWER,
+        Gio.DBusSignalFlags.NONE, lid_changed,
     )
     GLib.MainLoop().run()
 

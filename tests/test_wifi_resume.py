@@ -29,32 +29,48 @@ class WifiResumeTest(unittest.TestCase):
         self.network.lid_closed.return_value = False
         self.network.wifi_enabled.return_value = True
         self.network.wifi_devices.return_value = ["/device"]
-        self.network.device_state.return_value = MODULE.DISCONNECTED
+        self.device = {
+            "State": MODULE.DISCONNECTED, "Autoconnect": True, "ActiveConnection": "/", "AvailableConnections": [],
+        }
+        self.network.device.return_value = self.device
         self.network.candidates.return_value = [("first", "Tangerine"), ("second", "green")]
         self.network.activate.side_effect = ["/attempt/1", "/attempt/2"]
-        self.network.activation_ended.return_value = False
-        self.resume = MODULE.Resume(self.network, ["Tangerine", "green"], (RuntimeError,), self.clock)
+        self.network.has_observed_ap.return_value = False
+        self.resume = MODULE.Reconnect(self.network, ["Tangerine", "green"], (RuntimeError,), "lid open", self.clock)
 
-    def test_timeout_cancels_only_the_owned_attempt_before_fallback(self):
+    def test_waits_for_a_visible_fallback_without_cancelling_the_first_attempt(self):
         self.assertTrue(self.resume.tick())
-        self.clock.return_value = MODULE.ATTEMPT_SECONDS
-        self.network.device_state.return_value = 70
+        self.clock.return_value = MODULE.FALLBACK_SECONDS
+        self.device.update(State=MODULE.CONFIG, ActiveConnection="/attempt/1")
         self.assertTrue(self.resume.tick())
-        self.network.deactivate.assert_called_once_with("/attempt/1")
-        self.network.device_state.return_value = MODULE.DEACTIVATING
-        self.assertTrue(self.resume.tick())
-        self.network.device_state.return_value = MODULE.DISCONNECTED
+        self.network.activate.assert_called_once_with("first", "/device")
+        self.device["AvailableConnections"] = ["first", "second"]
         self.assertTrue(self.resume.tick())
         self.network.activate.assert_called_with("second", "/device")
-        self.network.device_state.return_value = MODULE.ACTIVATED
+        self.device["State"] = MODULE.ACTIVATED
         self.assertFalse(self.resume.tick())
-        self.network.deactivate.assert_called_once()
+        self.network.deactivate.assert_not_called()
 
-    def test_native_activation_takes_precedence_after_a_failed_attempt(self):
+    def test_observation_window_leaves_even_an_incomplete_connection_alone(self):
         self.assertTrue(self.resume.tick())
-        self.network.activation_ended.return_value = True
-        self.network.device_state.return_value = 70
+        self.clock.return_value = MODULE.OBSERVE_SECONDS
+        self.device.update(State=MODULE.CONFIG, ActiveConnection="/attempt/1")
+        self.assertFalse(self.resume.tick())
+        self.network.activate.assert_called_once()
+        self.network.deactivate.assert_not_called()
+
+    def test_a_real_access_point_preserves_the_first_attempt(self):
         self.assertTrue(self.resume.tick())
+        self.clock.return_value = MODULE.FALLBACK_SECONDS
+        self.device.update(State=MODULE.CONFIG, ActiveConnection="/attempt/1", AvailableConnections=["second"])
+        self.network.has_observed_ap.return_value = True
+        self.assertTrue(self.resume.tick())
+        self.network.activate.assert_called_once()
+
+    def test_manual_or_native_activation_takes_precedence(self):
+        self.assertTrue(self.resume.tick())
+        self.clock.return_value = MODULE.FALLBACK_SECONDS
+        self.device.update(State=MODULE.CONFIG, ActiveConnection="/other", AvailableConnections=["second"])
         self.assertFalse(self.resume.tick())
         self.network.activate.assert_called_once()
         self.network.deactivate.assert_not_called()
@@ -67,11 +83,16 @@ class WifiResumeTest(unittest.TestCase):
         self.network.activate.assert_not_called()
 
     def test_already_connected_leaves_wifi_alone(self):
-        self.network.device_state.return_value = MODULE.ACTIVATED
+        self.device["State"] = MODULE.ACTIVATED
         self.assertFalse(self.resume.tick())
         self.network.activate.assert_not_called()
 
     def test_disabled_wifi_stays_off(self):
         self.network.wifi_enabled.return_value = False
+        self.assertFalse(self.resume.tick())
+        self.network.activate.assert_not_called()
+
+    def test_respects_an_explicit_device_disconnect_on_lid_open(self):
+        self.device["Autoconnect"] = False
         self.assertFalse(self.resume.tick())
         self.network.activate.assert_not_called()

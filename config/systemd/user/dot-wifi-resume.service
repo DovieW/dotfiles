@@ -1,5 +1,5 @@
 [Unit]
-Description=Try the last saved Wi-Fi connection after resume
+Description=Try the last saved Wi-Fi connection after resume or lid open
 
 [Service]
 Type=exec
