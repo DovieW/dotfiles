@@ -3570,7 +3570,7 @@ else:
         self.assertIn('"plasma-apply-cursortheme"', cli)
         self.assertIn('"Breeze_Light"', cli)
         self.assertIn("AudioFeedback=false", plasma_pa)
-        self.assertIn("VolumeStep=10", plasma_pa)
+        self.assertIn("VolumeStep=5", plasma_pa)
         self.assertIn(
             "dot-brightness-up=Monitor Brightness Up,none,Increase Screen Brightness by 20%",
             shortcuts,
