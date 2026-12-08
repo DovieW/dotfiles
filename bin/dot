@@ -2028,8 +2028,8 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
         clipboard_history_meta: [268435542],
         clipboard_history_ctrl: [67108960],
         emoji_picker: [268435502],
-        # PowerDevil uses a fixed 5% step. Managed KWin actions set relative
-        # 20-point jumps through PowerDevil's brightness interface instead.
+        # The managed KWin actions use PowerDevil's brightness interface for
+        # 20-point steps, with finer downward steps at low brightness.
         stock_brightness_down: [0],
         stock_brightness_up: [0],
         brightness_down: [16777395],

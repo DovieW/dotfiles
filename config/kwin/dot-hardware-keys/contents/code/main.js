@@ -11,10 +11,17 @@ function adjustScreenBrightness(direction) {
                 "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
                 "brightness",
                 function (current) {
-                    var target = Math.max(
-                        0,
-                        Math.min(maximum, current + direction * maximum / 5)
-                    );
+                    let target = current + direction * maximum / 5;
+                    if (direction < 0) {
+                        const lowBrightness = Math.round(maximum / 5);
+                        const currentPercent = Math.round(current * 100 / maximum);
+                        if (current <= lowBrightness || currentPercent <= 20) {
+                            target = current - Math.max(1, Math.round(maximum / 20));
+                        } else {
+                            target = Math.max(lowBrightness, target);
+                        }
+                    }
+                    target = Math.max(0, Math.min(maximum, target));
                     callDBus(
                         "org.kde.Solid.PowerManagement",
                         "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
@@ -30,7 +37,7 @@ function adjustScreenBrightness(direction) {
 
 registerShortcut(
     "dot-brightness-down",
-    "Decrease Screen Brightness by 20%",
+    "Decrease Screen Brightness (5% at 20% and below)",
     "Monitor Brightness Down",
     function () { adjustScreenBrightness(-1); }
 );
