@@ -1,4 +1,31 @@
 ---
+- name: Use software rendering for the IdeaPad KDE capture picker
+  when: ansible_facts.hostname == 'dovie-ideapad-linux'
+  tags: [obs-picker]
+  vars:
+    dot_obs_portal_dropin: "{{ ansible_facts.env.HOME }}/.config/systemd/user/plasma-xdg-desktop-portal-kde.service.d"
+  block:
+    - name: Create KDE portal user drop-in directory
+      ansible.builtin.file:
+        path: "{{ dot_obs_portal_dropin }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install scoped KDE portal renderer setting
+      ansible.builtin.copy:
+        src: "{{ dot_repo }}/config/obs/90-obs-software-picker.conf"
+        dest: "{{ dot_obs_portal_dropin }}/90-obs-software-picker.conf"
+        mode: "0644"
+      register: dot_obs_portal_renderer
+
+    - name: Reload the user manager without restarting active screen shares
+      ansible.builtin.systemd_service:
+        scope: user
+        daemon_reload: true
+      when:
+        - not ansible_check_mode
+        - dot_obs_portal_renderer.changed
+
 - name: Detect OBS native display resolution
   ansible.builtin.command:
     argv: ["{{ dot_repo }}/scripts/obs-display-size"]

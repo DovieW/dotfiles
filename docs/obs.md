@@ -79,3 +79,18 @@ bin/dot apply --profile kubuntu-laptop --tags obs-small
 This records a small file directly; it does not schedule post-recording
 compression or delete originals. Native 60fps remains available for recording
 at full quality and compressing afterward. File size depends on video content.
+
+## IdeaPad screen picker
+
+On the IdeaPad, the `obs-picker` tag applies `QT_QUICK_BACKEND=software`
+to KDE's desktop portal service. This keeps the portal's Qt Quick dialog
+off the Intel GPU after a hang opening the OBS screen picker. Qt Quick
+effects such as live previews may be limited, so select the display by name
+and check the actual video in OBS. The setting takes effect on the next portal
+start and the apply leaves running screen shares connected.
+
+Set the desktop resolution and scaling before opening OBS. For a 1080p
+recording, set **Output (Scaled) Resolution** to 1920×1080 in OBS. If a
+display mode or scaling change interrupts the capture, open the existing
+Screen Capture (PipeWire) source's **Open Selector**, select the laptop
+display again, and check that its preview is live before recording.
