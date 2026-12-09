@@ -51,6 +51,35 @@ class RecoveryStateTests(unittest.TestCase):
                 self.module["Client"](path).snapshot()
             self.assertFalse(path.exists())
 
+    def test_picker_app_server_does_not_keep_a_stale_codex_session_occupied(self):
+        thread = str(uuid.uuid4())
+        pane = {
+            "pane_id": "w1:p1", "workspace_id": "w1", "agent": "codex",
+            "agent_session": {"source": "herdr:codex", "agent": "codex", "kind": "id", "value": thread},
+        }
+        client = mock.Mock()
+        client.snapshot.return_value = {"workspaces": [{"workspace_id": "w1", "label": "Project"}], "panes": [pane]}
+        client.call.return_value = {"process_info": {
+            "shell_pid": 123,
+            "foreground_processes": [{"name": "codex", "argv": ["codex", "app-server", "--listen", "stdio://"]}],
+        }}
+        known_sessions = self.module["known_sessions"]
+        with mock.patch.dict(known_sessions.__globals__, {"suspended_codex": lambda pid: False}):
+            self.assertEqual(known_sessions([client]), {})
+        with mock.patch.dict(known_sessions.__globals__, {"suspended_codex": lambda pid: True}):
+            self.assertEqual(known_sessions([client]), {thread: ("Project", "w1:p1")})
+
+    def test_conflict_names_the_chat_id_and_pane(self):
+        thread = str(uuid.uuid4())
+        conflict = self.module["resume_conflict"]
+        request = mock.Mock(return_value={"thread": {"name": "Project chat"}})
+        picker = {"app_server": lambda: contextlib.nullcontext((None, request)),
+                  "chat_title": lambda chat, preview: chat["name"]}
+        with mock.patch.object(runpy, "run_path", return_value=picker):
+            message = str(conflict(thread, ("Project", "w1:p1")))
+        self.assertEqual(message, f"'Project chat' ({thread}) is already open in workspace 'Project' (local Herdr pane w1:p1).")
+        request.assert_called_once_with("thread/read", {"threadId": thread, "includeTurns": False})
+
     def test_duplicate_shortcut_invocations_are_serialized(self):
         with tempfile.TemporaryDirectory() as directory:
             store = self.module["Store"]("/test/session.sock", Path(directory))
@@ -261,6 +290,10 @@ class RecoveryIntegrationTests(unittest.TestCase):
         session = str(uuid.uuid4())
         active = self.create("active conversation")
         closed = self.create("duplicate conversation")
+        self.client.call("pane.send_input", pane_id=active["root_pane"]["pane_id"],
+                         text=f"codex resume {session}", keys=["enter"])
+        self.until(self.arguments.exists)
+        self.arguments.unlink()
         for workspace in (active, closed):
             self.client.call("pane.report_agent_session", pane_id=workspace["root_pane"]["pane_id"],
                              source="herdr:codex", agent="codex", agent_session_id=session)

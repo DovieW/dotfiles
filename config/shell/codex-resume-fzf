@@ -253,6 +253,13 @@ def preview_text(value):
     return "".join(c for c in value if c.isprintable() or c in "\n\t").strip()
 
 
+def chat_title(thread, opening_prompt):
+    first_prompt = single_line(opening_prompt)
+    if len(first_prompt) > 78:
+        first_prompt = first_prompt[:77] + "…"
+    return single_line(thread.get("name") or "") or first_prompt or "Untitled chat"
+
+
 def write_entry(directory, index, thread, archived, history):
     messages = history.get("opening")
     date = datetime.fromtimestamp(message_order(thread, history)).strftime("%Y-%m-%d")
@@ -262,10 +269,7 @@ def write_entry(directory, index, thread, archived, history):
     user_text = [text for speaker, text in messages or [] if speaker == "You"]
     if messages is None and opening_prompt:
         user_text = [opening_prompt]
-    first_prompt = single_line(user_text[0]) if user_text else ""
-    if len(first_prompt) > 78:
-        first_prompt = first_prompt[:77] + "…"
-    title = single_line(thread.get("name") or "") or first_prompt or "Untitled chat"
+    title = chat_title(thread, user_text[0] if user_text else "")
 
     preview = [f"{title}\n{date_label}\n{single_line(thread['cwd'])}"]
     if approximate:

@@ -10,6 +10,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import runpy
 import socket
 import subprocess
 import sys
@@ -142,20 +143,55 @@ def process_session(process):
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def interactive_codex(process):
+    args = process.get("argv") or []
+    return (Path(process.get("argv0") or process.get("name") or "").name == "codex"
+            and args[1:2] != ["app-server"])
+
+
+def suspended_codex(shell):
+    # A suspended TUI is outside the foreground group but still belongs to the pane.
+    if not shell or not sys.platform.startswith("linux"):
+        return True
+    try:
+        session = os.getsid(shell)
+        processes = subprocess.check_output(["ps", "-s", str(session), "-o", "pid=,comm="], text=True)
+        for line in processes.splitlines():
+            pid, name = line.split(maxsplit=1)
+            if name != "codex":
+                continue
+            try:
+                argv = os.fsdecode(Path(f"/proc/{pid}/cmdline").read_bytes()).split("\0")
+            except FileNotFoundError:
+                continue
+            if argv[0] and interactive_codex({"name": name, "argv": argv}):
+                return True
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    return False
+
+
 def known_sessions(clients, ignore=None):
-    occupied = set()
+    occupied = {}
     for client in clients:
         try:
-            panes = client.snapshot()["panes"]
-            for pane in panes:
-                if (client.path, pane["pane_id"]) == ignore:
+            snapshot = client.snapshot()
+            workspaces = {item["workspace_id"]: item["label"] for item in snapshot["workspaces"]}
+            for pane in snapshot["panes"]:
+                pane_id = pane["pane_id"]
+                if (client.path, pane_id) == ignore:
                     continue
-                if session := codex_session(pane):
-                    occupied.add(session)
-                elif pane.get("agent") == "codex":
-                    result = client.call("pane.process_info", pane_id=pane["pane_id"])
-                    info = result.get("process_info", result)
-                    occupied.update(filter(None, map(process_session, info.get("foreground_processes", []))))
+                session = codex_session(pane)
+                if not session and pane.get("agent") != "codex":
+                    continue
+                result = client.call("pane.process_info", pane_id=pane_id)
+                info = result.get("process_info", result)
+                live = [p for p in info.get("foreground_processes", []) if interactive_codex(p)]
+                location = (workspaces.get(pane["workspace_id"]), pane_id)
+                if session and (live or suspended_codex(info.get("shell_pid"))):
+                    occupied.setdefault(session, location)
+                for thread in filter(None, map(process_session, live)):
+                    occupied.setdefault(thread, location)
         except (ConnectionRefusedError, FileNotFoundError):
             continue
         except (OSError, ApiError, ValueError, KeyError):
@@ -188,6 +224,22 @@ def report_session(client, pane_id, thread, source="resume"):
     client.call("pane.report_agent_session", **params)
 
 
+def resume_conflict(thread, location=None):
+    picker_path = Path(__file__).resolve().parents[1] / "config/shell/codex-resume-fzf"
+    title = "Title unavailable"
+    with contextlib.suppress(OSError, RuntimeError, ValueError, KeyError):
+        picker = runpy.run_path(str(picker_path))
+        with picker["app_server"]() as (_, request):
+            chat = request("thread/read", {"threadId": thread, "includeTurns": False})["thread"]
+        title = picker["chat_title"](chat, chat.get("preview") or "")
+    chat_label = f"{title!r} ({thread})"
+    if location:
+        workspace, pane_id = location
+        where = f" in workspace {workspace!r}" if workspace else ""
+        return ValueError(f"{chat_label} is already open{where} (local Herdr pane {pane_id}).")
+    return ValueError(f"{chat_label} is being opened in another local Herdr pane.")
+
+
 def run_resume(thread, argv, archived=False, current_directory=False):
     thread = uuid_id(thread)
     if not thread:
@@ -203,10 +255,12 @@ def run_resume(thread, argv, archived=False, current_directory=False):
         return subprocess.call(command)
 
     client, store = Client(socket_path), Store(socket_path)
+    clients = active_clients(herdr_root(), client)
+    ignore = (client.path, pane_id)
     try:
         with claim_thread(store, thread):
-            if thread in known_sessions(active_clients(herdr_root(), client), (client.path, pane_id)):
-                raise ValueError("This Codex conversation is already open in another local Herdr pane.")
+            if location := known_sessions(clients, ignore).get(thread):
+                raise resume_conflict(thread, location)
             if archived:
                 subprocess.run(["codex", "unarchive", thread], check=True)
             with subprocess.Popen(command) as proc:
@@ -216,7 +270,7 @@ def run_resume(thread, argv, archived=False, current_directory=False):
                         report_session(client, pane_id, thread)
                 return proc.wait()
     except BlockingIOError:
-        raise ValueError("This Codex conversation is already being opened in a local Herdr pane.") from None
+        raise resume_conflict(thread, known_sessions(clients, ignore).get(thread)) from None
 
 
 def prompt_hook():
@@ -328,7 +382,7 @@ def foreground_codex_pid(client, pane_id):
         response = client.call("pane.process_info", pane_id=pane_id)
         processes = response.get("process_info", response).get("foreground_processes", [])
         for process in processes:
-            if Path(process.get("argv0") or process.get("name") or "").name == "codex":
+            if interactive_codex(process):
                 return process["pid"]
     return None
 
@@ -516,7 +570,7 @@ def reopen(client, store):
                 raise ValueError("A saved working directory is unavailable. Restore it before reopening this workspace.")
             if pane.get("session") and str(uuid.UUID(pane["session"])) != pane["session"]:
                 raise ValueError("Saved Codex conversation ID is invalid; history was left untouched.")
-    current_sessions = known_sessions(active_clients(herdr_root(), client))
+    current_sessions = set(known_sessions(active_clients(herdr_root(), client)))
     first_tab = workspace["tabs"][0]
     first_cwd = first_tab["panes"][leaves(first_tab["tree"])[0]]["cwd"]
     with store.locked() as state:
