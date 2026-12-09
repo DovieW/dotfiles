@@ -420,7 +420,7 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
         options = [fzf, "--height=75%", "--layout=reverse", "--no-multi", "--no-hscroll",
                    "--disabled", "--no-sort", "--with-shell=sh -c", FIELD_DELIMITER,
                    "--with-nth={3}  {2}", "--accept-nth=1", "--input-label= Codex chats ",
-                   f"--listen={socket_path}", "--track", "--id-nth=1",
+                   f"--listen={socket_path}",
                    "--prompt=Chat › ", "--preview-label= Opening conversation ",
                    "--preview-window=right,55%,border-left,wrap-word,<45(down,50%,border-top)",
                    f"--preview=cat -- {shlex.quote(scratch)}/{{5}}",
