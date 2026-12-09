@@ -329,8 +329,8 @@ Herdr's native agent auto-resume is disabled for all agent types. Reconnecting
 to an already running server continues the existing pane processes.
 
 `crl`, `crf`, and `cr <UUID>` report the selected ID when they start
-Codex in Herdr. They check other local panes and share per-conversation
-locks with closed-workspace recovery. A local `UserPromptSubmit` hook captures the
+Codex in Herdr. They check other local panes and take per-conversation
+locks while resuming. A local `UserPromptSubmit` hook captures the
 ID once a verified Codex pane receives a prompt, including launches where
 `SessionStart` missed it. Review this hook in Codex `/hooks` if prompted.
 `crl` uses the Codex index and a folder-scoped history lookup to select by
