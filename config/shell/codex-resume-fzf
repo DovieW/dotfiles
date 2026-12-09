@@ -14,7 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from threading import Event, Lock, Thread
+from threading import Condition, Event, Thread
 import time
 
 
@@ -344,7 +344,7 @@ def atomic_text(path, value):
     scratch.replace(path)
 
 
-PICKER_HEADER = "Alt-P folders · Alt-D dates · Ctrl-/ preview"
+PICKER_HEADER = "Alt-C current/all folders · Alt-P folders · Alt-D dates · Ctrl-/ preview"
 
 
 def reload_picker(socket_path, filter_command, header):
@@ -361,25 +361,34 @@ def reload_picker(socket_path, filter_command, header):
         pass
 
 
-def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server):
+def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server, *, start_in_cwd=False):
     with tempfile.TemporaryDirectory(prefix="crf-") as scratch:
         directory = Path(scratch)
         index_path = directory / "chats.tsv"
         header_path = directory / "header"
         socket_path = directory / "fzf.sock"
         folders = sorted({thread["cwd"] for thread, _ in threads.values()}, key=str.casefold)
-        selected_folders = set()
+        cwd = str(Path.cwd().resolve())
+        cwd_folders = {folder for folder in folders if os.path.isabs(folder)
+                       and os.path.realpath(folder) == cwd} or {cwd}
+        selected_folders = cwd_folders if start_in_cwd else set()
         selected_dates = set()
         filter_command = ranked_filter_command(fzf, index_path)
         positions = {thread_id: index for index, thread_id in enumerate(threads)}
         entries = {thread_id: write_entry(directory, positions[thread_id], *entry, histories[thread_id])
                    for thread_id, entry in threads.items()}
-        lock = Lock()
+        lock = Condition()
         stop = Event()
-        updating = bool(pending)
+        pending = dict.fromkeys(pending)
+
+        def in_folder(entry):
+            return not selected_folders or entry[1] in selected_folders
+
+        def next_pending():
+            return next((key for key in pending if in_folder(entries[key])), None)
 
         def header():
-            return ("Updating history… · " if updating else "") + PICKER_HEADER
+            return ("Updating history… · " if next_pending() is not None else "") + PICKER_HEADER
 
         def write_index():
             ordered = sorted(threads, key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)
@@ -391,26 +400,27 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
             atomic_text(header_path, header())
 
         def refresh():
-            nonlocal updating
             last_reload = time.monotonic()
             try:
-                for thread_id in pending:
-                    if stop.is_set():
-                        return
+                while pending:
+                    with lock:
+                        lock.wait_for(lambda: stop.is_set() or next_pending() is not None)
+                        if stop.is_set():
+                            return
+                        thread_id = next_pending()
                     history = load_history(thread_id)
                     with lock:
                         histories[thread_id] = history
                         entries[thread_id] = write_entry(directory, positions[thread_id], *threads[thread_id], history)
-                        if time.monotonic() - last_reload > 0.2:
+                        del pending[thread_id]
+                        if time.monotonic() - last_reload > 0.2 or next_pending() is None:
                             write_index()
                             reload_picker(socket_path, filter_command, header())
                             last_reload = time.monotonic()
             except (OSError, RuntimeError):
-                pass
-            finally:
                 if not stop.is_set():
                     with lock:
-                        updating = False
+                        pending.clear()
                         write_index()
                         reload_picker(socket_path, filter_command, header())
 
@@ -427,7 +437,7 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                    "--bind=enter:accept-non-empty,ctrl-/:toggle-preview",
                    f"--bind=start:transform-header(cat -- {shlex.quote(str(header_path))})+reload-sync:" + filter_command,
                    "--bind=change:reload-sync:" + filter_command,
-                   "--expect=alt-p,alt-d", "--print-query"]
+                   "--expect=alt-c,alt-p,alt-d", "--print-query"]
         worker = Thread(target=refresh) if pending else None
         if worker:
             worker.start()
@@ -435,7 +445,8 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
             while True:
                 with lock:
                     write_index()
-                    folder_scope = scope_label("folders", selected_folders, folder_label)
+                    folder_scope = (folder_label(cwd) if selected_folders == cwd_folders
+                                    else scope_label("folders", selected_folders, folder_label))
                     date_scope = scope_label("dates", selected_dates, str)
                     current_header = header()
                 picked = subprocess.run(
@@ -450,10 +461,15 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                     picked.check_returncode()
                 query, _, selection = picked.stdout.partition("\n")
                 key, _, thread_id = selection.partition("\n")
-                if key == "alt-p":
+                if key == "alt-c":
+                    with lock:
+                        selected_folders = set() if selected_folders == cwd_folders else cwd_folders
+                        lock.notify()
+                elif key == "alt-p":
                     chosen = select_scope(fzf, "folders", folders, selected_folders, folder_label)
                     with lock:
                         selected_folders = chosen
+                        lock.notify()
                 elif key == "alt-d":
                     with lock:
                         dates = sorted({date for _, _, date in entries.values()}, reverse=True)
@@ -463,7 +479,9 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                 else:
                     return thread_id.strip() or None
         finally:
-            stop.set()
+            with lock:
+                stop.set()
+                lock.notify()
             if worker:
                 worker.join(timeout=0.05)
                 if worker.is_alive():
@@ -476,6 +494,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--shell-selection", action="store_true", help=argparse.SUPPRESS)
     modes.add_argument("--latest-in-cwd", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--cwd", action="store_true", help="start scoped to the current directory")
     parser.add_argument("query", nargs="*", help="initial fzf search query")
     args = parser.parse_args()
     if not shutil.which("codex"):
@@ -510,7 +529,8 @@ def main():
 
         pending = sorted((key for key, history in histories.items() if not {"latest", "opening"} <= history.keys()),
                          key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)
-        thread_id = pick_chat(threads, " ".join(args.query), fzf, histories, pending, load_history, server.terminate)
+        thread_id = pick_chat(threads, " ".join(args.query), fzf, histories, pending, load_history,
+                              server.terminate, start_in_cwd=args.cwd)
     if thread_id is None:
         return 0
     if thread_id not in threads:

@@ -158,3 +158,31 @@ class CodexPickerTests(unittest.TestCase):
         self.assertIn("/project", preview)
         self.assertNotIn("fourth", preview)
         self.assertNotIn("progress", preview)
+
+    def test_current_directory_scope_can_toggle_without_clearing_query(self):
+        picker = PICKER["pick_chat"]
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "other").mkdir()
+            alias = root / "alias"
+            alias.symlink_to(root / "other")
+            threads = {
+                "local": ({"id": "local", "name": "Here", "cwd": str(alias), "updatedAt": 1}, True),
+                "remote": ({"id": "remote", "name": "Elsewhere", "cwd": scratch, "updatedAt": 2}, False),
+            }
+            history = {key: {"opening": [], "latest": None} for key in threads}
+            visible = []
+
+            def run(options, **kwargs):
+                socket_path = next(option.partition("=")[2] for option in options if option.startswith("--listen="))
+                rows = Path(socket_path).with_name("chats.tsv").read_text().splitlines()
+                visible.append([row.split("\t", 1)[0] for row in rows])
+                self.assertIn("--query=example", options)
+                self.assertIn("--expect=alt-c,alt-p,alt-d", options)
+                if len(visible) < 3:
+                    return subprocess.CompletedProcess(options, 0, "example\nalt-c\n")
+                return subprocess.CompletedProcess(options, 130, "")
+
+            with patch.object(Path, "cwd", return_value=root / "other"), patch.object(subprocess, "run", run):
+                self.assertIsNone(picker(threads, "example", "fzf", history, [], None, None, start_in_cwd=True))
+            self.assertEqual(visible, [["local"], ["remote", "local"], ["local"]])

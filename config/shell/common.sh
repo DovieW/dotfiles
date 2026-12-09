@@ -102,7 +102,7 @@ crf() {
   case "${1:-}" in
     -h|--help) "$picker" --help; return ;;
   esac
-  selection=$("$picker" --shell-selection -- "$@") || return
+  selection=$("$picker" --shell-selection "$@") || return
   [ -n "$selection" ] || return 0
   IFS=' ' read -r thread_id archived <<< "${selection%%$'\n'*}"
   # The trailing marker preserves directories ending in a newline.

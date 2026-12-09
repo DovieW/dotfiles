@@ -319,17 +319,18 @@ only layout, labels, paths, and official Codex IDs, without terminal output,
 conversation text, environment variables, or arbitrary launch commands. This
 state remains local and is never committed or copied between computers.
 
-On a fresh start of the default Herdr server, the recovery observer matches
-restored panes against its last snapshot. It leaves ordinary shells and
-other agents alone. It honors saved Codex IDs first, then assigns the
-newest unused chats in the exact folder to former Codex panes with no ID.
-Pane order breaks ties between missing IDs. A busy pane or uncertain match
-stays as it is. The recovery notification reports how many panes resumed
-by folder recency.
+After a full Herdr server restart, the recovery observer opens one Codex
+chat picker per restored workspace with a matching idle shell. It prefers
+a former Codex pane, then an idle shell in the restored layout. The picker
+starts in the pane's saved directory with `crf --cwd`. Press Alt-C in the
+picker to toggle between that directory and all folders, Enter to resume a
+chat, or Esc to return to the shell. Plain `crf` starts with all folders.
+Herdr's native agent auto-resume is disabled for all agent types. Reconnecting
+to an already running server continues the existing pane processes.
 
 `crl`, `crf`, and `cr <UUID>` report the selected ID when they start
 Codex in Herdr. They check other local panes and share per-conversation
-locks with startup recovery. A local `UserPromptSubmit` hook captures the
+locks with closed-workspace recovery. A local `UserPromptSubmit` hook captures the
 ID once a verified Codex pane receives a prompt, including launches where
 `SessionStart` missed it. Review this hook in Codex `/hooks` if prompted.
 `crl` uses the Codex index and a folder-scoped history lookup to select by

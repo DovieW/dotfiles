@@ -91,4 +91,4 @@ pane_gaps = false
 hide_tab_bar_when_single_tab = true
 
 [session]
-resume_agents_on_restore = true
+resume_agents_on_restore = false
