@@ -231,12 +231,43 @@ class DiagnosticsTests(unittest.TestCase):
                 pre('suspend', 'suspend', 'boot')
                 (acpi / 'gpe37').write_text('6 enabled\n')
                 post('suspend', 'suspend', 'boot')
-            before, after = [json.loads(line) for line in next(state.glob('*.jsonl')).read_text().splitlines()]
+            before, started, after = [
+                json.loads(line) for line in next(state.glob('*.jsonl')).read_text().splitlines()
+            ]
+            self.assertEqual(started['phase'], 'post_started')
+            self.assertEqual(started['boottime_ns'], after['boottime_ns'])
             self.assertEqual(before['boottime_ns'], after['before_ns'])
             self.assertEqual(after['irq'], {'status': 'reported', 'number': 9, 'actions': 'acpi'})
             self.assertEqual(after['acpi_count_increases'], {'gpe37': 2})
             self.assertEqual(after['trace']['status'], 'unavailable')
             self.assertFalse(pending.exists())
+
+    def test_boot_recovers_last_sleep_checkpoint_once_even_after_torn_write(self):
+        record, recover, latest = WAKE['record'], WAKE['recover'], WAKE['latest_record']
+        for phase in ('pre_sleep', 'post_started', 'post_sleep'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                state = Path(directory) / 'wakes'
+                empty_power = {'batteries': {}, 'external_power': {}}
+                with mock.patch.dict(record.__globals__, {
+                    'STATE': state, 'power_snapshot': lambda: empty_power,
+                }), contextlib.redirect_stdout(io.StringIO()) as output:
+                    record(phase, 'previous', operation='suspend', action='suspend', boottime_ns=100)
+                    with next(state.glob('*.jsonl')).open('ab') as stream:
+                        stream.write(b'{"phase":')
+                    recover('previous')
+                    self.assertEqual(output.getvalue(), '')
+                    recover('current')
+                    recover('current')
+                    if phase == 'post_sleep':
+                        self.assertEqual(output.getvalue(), '')
+                        self.assertEqual(latest()['phase'], 'post_sleep')
+                    else:
+                        self.assertEqual(len(output.getvalue().splitlines()), 1)
+                        event = latest()
+                        self.assertEqual(event['phase'], 'interrupted_sleep')
+                        self.assertEqual(event['last_phase'], phase)
+                        self.assertEqual(event['previous_boot_id'], 'previous')
+                        self.assertEqual(event['boot_power'], empty_power)
 
     def test_wake_history_stays_bounded_and_survives_a_hundred_retries(self):
         record = WAKE['record']

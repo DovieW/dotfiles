@@ -3,6 +3,7 @@
 
 import datetime as dt
 import errno
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ STATE = Path('/var/lib/dot-diagnostics/wakes')
 PENDING = Path('/run/dot-diagnostics-wake.json')
 TRACE = Path('/sys/kernel/tracing/instances/dot-diagnostics-wake')
 POWER = Path('/sys/power')
+SUPPLIES = Path('/sys/class/power_supply')
 ACPI_INTERRUPTS = Path('/sys/firmware/acpi/interrupts')
 IRQ = Path('/sys/kernel/irq')
 BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
@@ -43,6 +45,21 @@ def acpi_counts():
         if value and value[0].isdecimal():
             counts[path.name] = int(value[0])
     return counts
+
+
+def power_snapshot():
+    batteries = {}
+    external = {}
+    for path in sorted(SUPPLIES.glob('*')):
+        kind = text(path / 'type')
+        if kind == 'Battery' and text(path / 'scope') != 'Device':
+            fields = ('capacity', 'capacity_level', 'status', 'energy_now', 'voltage_now')
+            batteries[path.name] = {field: text(path / field) for field in fields}
+        elif kind and text(path / 'scope') != 'Device':
+            online = text(path / 'online')
+            if online in ('0', '1'):
+                external[path.name] = online == '1'
+    return {'batteries': batteries, 'external_power': external}
 
 
 def wake_irq():
@@ -134,7 +151,11 @@ def record(phase, boot_id, **fields):
         new = True
         for old, _ in files[:-(HISTORY_FILES - 1)]:
             old.unlink()
-    with path.open('ab') as stream:
+    with path.open('a+b') as stream:
+        if not new and files[-1][1]:
+            stream.seek(-1, os.SEEK_END)
+            if stream.read(1) != b'\n':
+                stream.write(b'\n')
         stream.write(payload)
         stream.flush()
         os.fsync(stream.fileno())
@@ -159,11 +180,13 @@ def pre(operation, action, boot_id):
     except OSError as exc:
         trace = {'status': 'unavailable', 'error': str(exc)}
     record('pre_sleep', boot_id, operation=operation, action=action, boottime_ns=stamp,
-           mem_sleep=text(POWER / 'mem_sleep'), irq=wake_irq(), trace=trace)
+           mem_sleep=text(POWER / 'mem_sleep'), power=power_snapshot(), irq=wake_irq(), trace=trace)
 
 
 def post(operation, action, boot_id):
     stamp = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    record('post_started', boot_id, operation=operation, action=action, boottime_ns=stamp)
+    power = power_snapshot()
     irq = wake_irq()
     try:
         trace = read_trace()
@@ -183,18 +206,55 @@ def post(operation, action, boot_id):
     before = baseline['acpi'] if paired else {}
     changes = {key: after[key] - count for key, count in sorted(before.items()) if after.get(key, count) > count}
     record('post_sleep', boot_id, operation=operation, action=action, boottime_ns=stamp,
-           before_ns=baseline['before_ns'] if paired else None, irq=irq,
+           before_ns=baseline['before_ns'] if paired else None, power=power, irq=irq,
            acpi_count_increases=dict(list(changes.items())[:EVIDENCE_LIMIT]),
            acpi_omitted=max(0, len(changes) - EVIDENCE_LIMIT),
            acpi_baseline_available=bool(before), trace=trace)
 
 
-if __name__ == '__main__':
+def latest_record():
+    for path in sorted(STATE.glob('*.jsonl'), reverse=True):
+        for line in reversed(path.read_bytes().splitlines()):
+            try:
+                row = json.loads(line)
+            except (ValueError, UnicodeError):
+                continue
+            if isinstance(row, dict) and row.get('phase') in (
+                'pre_sleep', 'post_started', 'post_sleep', 'interrupted_sleep'
+            ) and isinstance(row.get('boot_id'), str):
+                return row
+    return {}
+
+
+def recover(boot_id):
+    previous = latest_record()
+    phase = previous.get('phase')
+    if phase not in ('pre_sleep', 'post_started') or previous['boot_id'] == boot_id:
+        return
+    last_seen = dt.datetime.fromisoformat(previous['utc'])
+    if dt.datetime.now(dt.timezone.utc).timestamp() - last_seen.timestamp() > HISTORY_AGE:
+        return
+    record('interrupted_sleep', boot_id, previous_boot_id=previous['boot_id'],
+           last_phase=phase, last_utc=previous['utc'], operation=previous['operation'],
+           action=previous['action'], last_boottime_ns=previous['boottime_ns'],
+           last_power=previous.get('power'), boot_power=power_snapshot())
+    print(f"Unmatched {previous['operation']} from {previous['utc']} on boot "
+          f"{previous['boot_id']}. Last recorded phase: {phase}. Cause unknown.", flush=True)
+
+
+def main():
     os.umask(0o077)
-    phase, operation = sys.argv[1:]
-    action = os.getenv('SYSTEMD_SLEEP_ACTION', operation)
     boot_id = BOOT_ID.read_text().strip()
-    if phase == 'pre':
-        pre(operation, action, boot_id)
-    elif phase == 'post':
-        post(operation, action, boot_id)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / '.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if sys.argv[1:] == ['recover']:
+            recover(boot_id)
+        else:
+            phase, operation = sys.argv[1:]
+            action = os.getenv('SYSTEMD_SLEEP_ACTION', operation)
+            {'pre': pre, 'post': post}[phase](operation, action, boot_id)
+
+
+if __name__ == '__main__':
+    main()

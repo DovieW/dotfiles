@@ -173,6 +173,7 @@
     - dot-diagnostics-health.service
     - dot-diagnostics-health.timer
     - dot-diagnostics-snapshot.service
+    - dot-diagnostics-wake-recovery.service
   register: dot_diag_units
 
 - name: Install display resume diagnostic units
@@ -216,6 +217,14 @@
     name: pmcd.service
     enabled: true
     state: "{{ 'restarted' if dot_diag_pmcd.changed else 'started' }}"
+  when: not ansible_check_mode
+
+- name: Enable recovery of interrupted sleep evidence and check retained records
+  become: true
+  ansible.builtin.systemd_service:
+    name: dot-diagnostics-wake-recovery.service
+    enabled: true
+    state: started
   when: not ansible_check_mode
 
 - name: Enable continuous diagnostic recording

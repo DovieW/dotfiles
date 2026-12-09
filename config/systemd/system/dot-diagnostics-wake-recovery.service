@@ -1,0 +1,14 @@
+[Unit]
+Description=Report interrupted sleep from the previous boot
+Before=sleep.target
+ConditionPathIsDirectory=/var/lib/dot-diagnostics/wakes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/systemd/system-sleep/dot-diagnostics-wake recover
+TimeoutStartSec=10s
+SyslogLevel=warning
+UnsetEnvironment=LD_PRELOAD
+
+[Install]
+WantedBy=multi-user.target

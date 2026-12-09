@@ -157,10 +157,29 @@ when the kernel reports an IRQ. Match the boot ID and boot-time timestamps to
 the system journal. Trace activations, shared IRQs and ACPI counter increases
 are candidates and can include activity during suspend preparation or resume.
 
+The recorder syncs a `pre_sleep` checkpoint to disk before the kernel
+transition and a `post_started` checkpoint as soon as the userspace hook
+returns. Power snapshots include reported battery capacity, status, energy
+in µWh, voltage in µV, and the online state of external power supplies.
+At boot, `dot-diagnostics-wake-recovery.service` checks whether the latest
+sleep record from an earlier boot was missing a completed post record. It
+writes one `interrupted_sleep` record and reports the last completed
+checkpoint in the system journal:
+
+```sh
+journalctl -u dot-diagnostics-wake-recovery.service
+```
+
+`pre_sleep` means the previous boot reached sleep preparation.
+`post_started` means the kernel returned far enough to run the userspace
+sleep hook. A power cut can erase the kernel's in-memory trace before the
+hook retrieves it. In that case the checkpoints bound the failure to a phase
+and the precise cause remains unknown.
+
 Root-only JSONL files in `/var/lib/dot-diagnostics/wakes` rotate at 1 MiB per
 file, retaining up to four files. The next capture prunes files last written
 more than 30 days ago. This history is independent of display capture rotation.
-The hook runs only at sleep boundaries and sends no network traffic.
+Collection runs at sleep boundaries and boot recovery and sends no network traffic.
 
 The signal trace observes kernel signal generation, rather than only `kill()`.
 The target is a **thread ID**. Sender PID identifies the execution context, which
