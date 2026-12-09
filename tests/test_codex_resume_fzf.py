@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -170,7 +171,8 @@ class CodexPickerTests(unittest.TestCase):
                 "local": ({"id": "local", "name": "Here", "cwd": str(alias), "updatedAt": 1}, True),
                 "remote": ({"id": "remote", "name": "Elsewhere", "cwd": scratch, "updatedAt": 2}, False),
             }
-            history = {key: {"opening": [], "latest": None} for key in threads}
+            cache = Mock()
+            cache.read.return_value = {"opening": [], "latest": None}
             visible = []
 
             def run(options, **kwargs):
@@ -184,5 +186,51 @@ class CodexPickerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(options, 130, "")
 
             with patch.object(Path, "cwd", return_value=root / "other"), patch.object(subprocess, "run", run):
-                self.assertIsNone(picker(threads, "example", "fzf", history, [], None, None, start_in_cwd=True))
+                self.assertIsNone(picker(threads, "example", "fzf", cache, None, None, start_in_cwd=True))
             self.assertEqual(visible, [["local"], ["remote", "local"], ["local"]])
+
+    def test_picker_loads_index_first_and_adds_unindexed_chats_in_background(self):
+        main = PICKER["main"]
+        with TemporaryDirectory() as folder:
+            def chat(key, updated):
+                return ({"id": key, "name": key, "cwd": folder, "updatedAt": updated}, False)
+
+            indexed = chat("indexed", 1)
+            unindexed = chat("unindexed", 2)
+            first_results, refreshed = Event(), Event()
+            visible = []
+            cache = Mock()
+            cache.read.return_value = {"opening": [], "latest": None}
+            server = Mock()
+
+            def load_chats(request, include_archived, **filters):
+                if filters.get("useStateDbOnly"):
+                    return {"indexed": indexed}
+                if not first_results.wait(2):
+                    raise RuntimeError("Picker did not show indexed results")
+                return {"indexed": indexed, "unindexed": unindexed}
+
+            def ids(socket_path):
+                rows = Path(socket_path).with_name("chats.tsv").read_text().splitlines()
+                return [row.split("\t", 1)[0] for row in rows]
+
+            def run(options, **kwargs):
+                socket_path = next(option.partition("=")[2] for option in options if option.startswith("--listen="))
+                visible.append(ids(socket_path))
+                first_results.set()
+                self.assertTrue(refreshed.wait(2))
+                return subprocess.CompletedProcess(options, 0, "\n\nunindexed\n")
+
+            def reload(socket_path, command, header):
+                visible.append(ids(socket_path))
+                refreshed.set()
+
+            with patch.dict(main.__globals__, {"HistoryCache": lambda: cache, "load_chats": load_chats,
+                                               "app_server": lambda: nullcontext((server, None)),
+                                               "reload_picker": reload}), \
+                    patch.object(sys, "argv", ["picker", "--shell-selection"]), \
+                    patch.object(shutil, "which", return_value="/usr/bin/fzf"), \
+                    patch.object(subprocess, "run", run), redirect_stdout(StringIO()) as selected:
+                self.assertEqual(main(), 0)
+                self.assertEqual(selected.getvalue(), f"unindexed 0\n{folder}.")
+            self.assertEqual(visible, [["indexed"], ["unindexed", "indexed"]])

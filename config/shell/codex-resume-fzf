@@ -361,25 +361,45 @@ def reload_picker(socket_path, filter_command, header):
         pass
 
 
-def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server, *, start_in_cwd=False):
+def pick_chat(threads, query, fzf, cache, request, stop_server, *, start_in_cwd=False, repair_catalog=False):
     with tempfile.TemporaryDirectory(prefix="crf-") as scratch:
         directory = Path(scratch)
         index_path = directory / "chats.tsv"
         header_path = directory / "header"
         socket_path = directory / "fzf.sock"
-        folders = sorted({thread["cwd"] for thread, _ in threads.values()}, key=str.casefold)
+        folders = set()
         cwd = str(Path.cwd().resolve())
-        cwd_folders = {folder for folder in folders if os.path.isabs(folder)
-                       and os.path.realpath(folder) == cwd} or {cwd}
+        cwd_folders = {cwd}
         selected_folders = cwd_folders if start_in_cwd else set()
         selected_dates = set()
         filter_command = ranked_filter_command(fzf, index_path)
-        positions = {thread_id: index for index, thread_id in enumerate(threads)}
-        entries = {thread_id: write_entry(directory, positions[thread_id], *entry, histories[thread_id])
-                   for thread_id, entry in threads.items()}
+        positions, entries, histories, revisions = {}, {}, {}, {}
         lock = Condition()
         stop = Event()
-        pending = dict.fromkeys(pending)
+        pending = {}
+        catalog_pending = repair_catalog
+
+        def add_chats(chats):
+            for key, entry in chats.items():
+                if key in entries and threads[key] == entry:
+                    continue
+                thread, _ = entry
+                threads[key] = entry
+                folder = thread["cwd"]
+                if folder not in folders:
+                    folders.add(folder)
+                    if os.path.isabs(folder) and os.path.realpath(folder) == cwd:
+                        cwd_folders.add(folder)
+                positions.setdefault(key, len(positions))
+                revisions[key] = cache.revision(thread)
+                histories[key] = cache.read(thread, revisions[key])
+                entries[key] = write_entry(directory, positions[key], *entry, histories[key])
+                if {"latest", "opening"} <= histories[key].keys():
+                    pending.pop(key, None)
+                else:
+                    pending[key] = message_order(thread, histories[key])
+
+        add_chats(threads)
 
         def in_folder(entry):
             return not selected_folders or entry[1] in selected_folders
@@ -388,6 +408,8 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
             return next((key for key in pending if in_folder(entries[key])), None)
 
         def header():
+            if catalog_pending:
+                return "Checking for more chats… · " + PICKER_HEADER
             return ("Updating history… · " if next_pending() is not None else "") + PICKER_HEADER
 
         def write_index():
@@ -400,7 +422,22 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
             atomic_text(header_path, header())
 
         def refresh():
+            nonlocal catalog_pending, pending
             last_reload = time.monotonic()
+            if catalog_pending:
+                try:
+                    chats = load_chats(request, include_archived=True)
+                except (OSError, RuntimeError):
+                    chats = {}
+                with lock:
+                    if stop.is_set():
+                        return
+                    add_chats(chats)
+                    catalog_pending = False
+                    write_index()
+                    reload_picker(socket_path, filter_command, header())
+            with lock:
+                pending = dict.fromkeys(sorted(pending, key=pending.get, reverse=True))
             try:
                 while pending:
                     with lock:
@@ -408,7 +445,8 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                         if stop.is_set():
                             return
                         thread_id = next_pending()
-                    history = load_history(thread_id)
+                    history = refresh_history(request, cache, threads[thread_id][0], revisions[thread_id],
+                                              histories[thread_id], include_opening=True)
                     with lock:
                         histories[thread_id] = history
                         entries[thread_id] = write_entry(directory, positions[thread_id], *threads[thread_id], history)
@@ -438,7 +476,7 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                    f"--bind=start:transform-header(cat -- {shlex.quote(str(header_path))})+reload-sync:" + filter_command,
                    "--bind=change:reload-sync:" + filter_command,
                    "--expect=alt-c,alt-p,alt-d", "--print-query"]
-        worker = Thread(target=refresh) if pending else None
+        worker = Thread(target=refresh) if pending or catalog_pending else None
         if worker:
             worker.start()
         try:
@@ -466,9 +504,13 @@ def pick_chat(threads, query, fzf, histories, pending, load_history, stop_server
                         selected_folders = set() if selected_folders == cwd_folders else cwd_folders
                         lock.notify()
                 elif key == "alt-p":
-                    chosen = select_scope(fzf, "folders", folders, selected_folders, folder_label)
                     with lock:
-                        selected_folders = chosen
+                        folder_choices = sorted(folders, key=str.casefold)
+                        marked = selected_folders.copy()
+                    chosen = select_scope(fzf, "folders", folder_choices, marked, folder_label)
+                    with lock:
+                        if chosen != marked:
+                            selected_folders = chosen
                         lock.notify()
                 elif key == "alt-d":
                     with lock:
@@ -515,22 +557,20 @@ def main():
                 return 1
             print(candidates[0])
             return 0
-        threads = load_chats(request, include_archived=True)
+        try:
+            threads = load_chats(request, include_archived=True, useStateDbOnly=True)
+        except RuntimeError:
+            threads = {}
+        # The index can omit chats that Codex only discovers during a history scan.
+        repair_catalog = bool(threads)
+        if not threads:
+            threads = load_chats(request, include_archived=True)
         if not threads:
             print("No saved Codex chats found.", file=sys.stderr)
             return 0
 
-        revisions = {key: cache.revision(thread) for key, (thread, _) in threads.items()}
-        histories = {key: cache.read(thread, revisions[key]) for key, (thread, _) in threads.items()}
-
-        def load_history(key):
-            return refresh_history(request, cache, threads[key][0], revisions[key], histories[key],
-                                   include_opening=True)
-
-        pending = sorted((key for key, history in histories.items() if not {"latest", "opening"} <= history.keys()),
-                         key=lambda key: message_order(threads[key][0], histories[key]), reverse=True)
-        thread_id = pick_chat(threads, " ".join(args.query), fzf, histories, pending, load_history,
-                              server.terminate, start_in_cwd=args.cwd)
+        thread_id = pick_chat(threads, " ".join(args.query), fzf, cache, request, server.terminate,
+                              start_in_cwd=args.cwd, repair_catalog=repair_catalog)
     if thread_id is None:
         return 0
     if thread_id not in threads:
