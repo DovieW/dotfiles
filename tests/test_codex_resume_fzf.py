@@ -18,6 +18,25 @@ PICKER = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/shell/
 
 
 class CodexPickerTests(unittest.TestCase):
+    def test_app_server_cleanup_after_a_failed_flush(self):
+        stub = subprocess.Popen(
+            [sys.executable, "-c", """
+import json
+import sys
+
+request = json.loads(sys.stdin.readline())
+print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+sys.stdin.read()
+"""],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+        )
+        with stub, patch.object(subprocess, "Popen", return_value=stub):
+            with PICKER["app_server"]() as (server, request):
+                server.terminate()
+                server.wait(timeout=5)
+                with self.assertRaisesRegex(ConnectionError, "closed its input during thread/list"):
+                    request("thread/list", {})
+
     def test_last_message_ignores_tool_turns_and_progress(self):
         request = Mock(side_effect=[
             {"data": [{"items": [{"type": "commandExecution", "completedAtMs": 9000}]}], "nextCursor": "older"},
