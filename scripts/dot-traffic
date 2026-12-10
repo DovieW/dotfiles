@@ -30,6 +30,8 @@ BUCKET_SECONDS = 900
 RETENTION_DAYS = 180
 WORKER_SECONDS = 3600
 APP = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.+@ -]{0,79}\Z')
+UNKNOWN_PROTOCOLS = {'unknown TCP': 'tcp', 'unknown UDP': 'udp'}
+UNKNOWN_TYPES = ('tcp', 'udp', 'other')
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS profiles (uuid TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -41,6 +43,11 @@ CREATE TABLE IF NOT EXISTS link (
 CREATE TABLE IF NOT EXISTS app (
     bucket INTEGER, network TEXT, iface TEXT, name TEXT, rx INTEGER, tx INTEGER,
     PRIMARY KEY (bucket, network, iface, name)
+);
+CREATE TABLE IF NOT EXISTS capture (
+    bucket INTEGER, network TEXT, iface TEXT, first REAL, last REAL, frames INTEGER,
+    tcp_rx INTEGER, tcp_tx INTEGER, udp_rx INTEGER, udp_tx INTEGER, other_rx INTEGER, other_tx INTEGER,
+    PRIMARY KEY (bucket, network, iface)
 );
 '''
 
@@ -54,11 +61,17 @@ def parse_app(line):
         owner, tx, rx = line.rsplit('\t', 2)
         path, pid, uid = owner.rsplit('/', 2)
         name = path.rsplit('/', 1)[-1]
-        if not pid.isdecimal() or not uid.isdecimal() or int(pid) == 0 or not APP.fullmatch(name):
+        if not pid.isdecimal() or not uid.isdecimal() or not name:
             return None
         received, sent = int(float(rx)), int(float(tx))
         if min(received, sent) < 0:
             return None
+        if int(pid) == 0:
+            # Some unowned rows contain a socket address instead of an app name.
+            # Use it only to compare consecutive frames, never as a stored label.
+            return (UNKNOWN_PROTOCOLS.get(name, 'other'), '0', owner), (received, sent)
+        if not APP.fullmatch(name):
+            return ('other', '0', f'{pid}/{uid}'), (received, sent)
         return (name, pid, uid), (received, sent)
     except (ValueError, OverflowError):
         return None
@@ -66,13 +79,16 @@ def parse_app(line):
 
 def app_deltas(previous, current):
     apps = defaultdict(lambda: [0, 0])
+    unknown = defaultdict(lambda: [0, 0])
     for identity, counts in current.items():
         old = previous.get(identity, (0, 0))
         rx, tx = (max(0, new - last) for new, last in zip(counts, old))
         if rx or tx:
-            apps[identity[0]][0] += rx
-            apps[identity[0]][1] += tx
-    return apps
+            name, pid, _ = identity
+            totals = unknown if pid == '0' else apps
+            totals[name][0] += rx
+            totals[name][1] += tx
+    return apps, unknown
 
 
 def read_links():
@@ -111,8 +127,10 @@ class Recorder:
                 cutoff = bucket_at(wall - RETENTION_DAYS * 86400)
                 self.database.execute('DELETE FROM link WHERE bucket < ?', (cutoff,))
                 self.database.execute('DELETE FROM app WHERE bucket < ?', (cutoff,))
+                self.database.execute('DELETE FROM capture WHERE bucket < ?', (cutoff,))
                 self.database.execute('DELETE FROM profiles WHERE uuid NOT IN '
-                                      '(SELECT network FROM link UNION SELECT network FROM app)')
+                                      '(SELECT network FROM link UNION SELECT network FROM app '
+                                      'UNION SELECT network FROM capture)')
                 self.last_prune = wall
             for _, (uuid, name) in profiles.values():
                 self.database.execute('INSERT INTO profiles VALUES (?, ?) ON CONFLICT(uuid) '
@@ -133,10 +151,10 @@ class Recorder:
                 ''', (bucket, network, iface, rx, tx, min(self.last_wall, wall), wall,
                       0 if reset else elapsed, int(reset)))
         for iface, monitor in list(self.workers.items()):
-            if (not capture or self.profiles.get(iface) != profiles.get(iface)
-                    or self.links[iface][0] != links[iface][0]
-                    or monitor.expired(mono)):
-                monitor.stop()
+            same_link = (self.profiles.get(iface) == profiles.get(iface)
+                         and self.links[iface][0] == links[iface][0])
+            if not capture or not same_link or monitor.expired(mono):
+                monitor.stop(flush=same_link)
                 del self.workers[iface]
         self.links, self.profiles = links, profiles
         self.last_wall, self.last_mono = wall, mono
@@ -145,12 +163,23 @@ class Recorder:
                 if iface not in self.workers:
                     self.workers[iface] = self.worker(iface, network, self.record_apps)
 
-    def record_apps(self, interface, network, wall, apps):
+    def record_apps(self, interface, network, wall, apps, unknown=None):
+        bucket = bucket_at(wall)
         with self.database:
             self.database.executemany('''
                 INSERT INTO app VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx
-            ''', [(bucket_at(wall), network, interface, name, *counts) for name, counts in apps.items()])
+            ''', [(bucket, network, interface, name, *counts) for name, counts in apps.items()])
+            if unknown is not None:
+                counts = [count for label in UNKNOWN_TYPES for count in unknown.get(label, (0, 0))]
+                self.database.execute('''
+                    INSERT INTO capture VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO UPDATE SET first=min(first, excluded.first),
+                        last=max(last, excluded.last), frames=frames+1,
+                        tcp_rx=tcp_rx+excluded.tcp_rx, tcp_tx=tcp_tx+excluded.tcp_tx,
+                        udp_rx=udp_rx+excluded.udp_rx, udp_tx=udp_tx+excluded.udp_tx,
+                        other_rx=other_rx+excluded.other_rx, other_tx=other_tx+excluded.other_tx
+                ''', (bucket, network, interface, wall, wall, *counts))
 
 
 class AppMonitor:
@@ -175,7 +204,7 @@ class AppMonitor:
     def expired(self, mono):
         return self.process.poll() is not None or mono - self.started >= WORKER_SECONDS
 
-    def stop(self):
+    def stop(self, flush=False):
         if self.source:
             self.glib.source_remove(self.source)
         if self.process.poll() is None:
@@ -185,16 +214,26 @@ class AppMonitor:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        if flush:
+            while self.drain(self.fd):
+                pass
+            self.flush_frame()
         self.process.stdout.close()
 
-    def read(self, fd, _condition):
+    def flush_frame(self):
+        if self.frame is None:
+            return
+        apps, unknown = app_deltas(self.previous, self.frame)
+        self.record(self.interface, self.network, self.frame_time, apps, unknown)
+        self.previous = self.frame
+        self.frame = None
+
+    def drain(self, fd):
         try:
             data = os.read(fd, 65536)
         except BlockingIOError:
-            return True
+            return None
         if not data:
-            self.source = None
-            logging.warning('App accounting stopped for %s. Interface accounting continues.', self.interface)
             return False
         lines = (self.buffer + data).split(b'\n')
         self.buffer = lines.pop()
@@ -202,11 +241,7 @@ class AppMonitor:
             self.buffer = b''
         for line in lines:
             if line == b'Refreshing:':
-                if self.frame is not None:
-                    changes = app_deltas(self.previous, self.frame)
-                    if changes:
-                        self.record(self.interface, self.network, self.frame_time, changes)
-                    self.previous = self.frame
+                self.flush_frame()
                 self.frame = {}
                 self.frame_time = time.time()
             elif self.frame is not None and (entry := parse_app(line.decode(errors='replace'))):
@@ -214,6 +249,14 @@ class AppMonitor:
                 if identity in self.frame:
                     counts = tuple(a + b for a, b in zip(counts, self.frame[identity]))
                 self.frame[identity] = counts
+        return True
+
+    def read(self, fd, _condition):
+        if self.drain(fd) is False:
+            self.flush_frame()
+            self.source = None
+            logging.warning('App accounting stopped for %s. Interface accounting continues.', self.interface)
+            return False
         return True
 
 
@@ -310,9 +353,11 @@ def summary(database, since, before, network, grouping):
                     dt.datetime.combine(before, dt.time.min).timestamp())
     profiles = dict(database.execute('SELECT uuid, name FROM profiles'))
     groups = {}
-    for table in ('link', 'app'):
-        fields = 'rx, tx, first, last, seconds, resets' if table == 'link' else 'rx, tx, name'
-        for bucket, uuid, interface, rx, tx, *extra in database.execute(
+    sources = {'link': 'rx, tx, first, last, seconds, resets', 'app': 'rx, tx, name'}
+    if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capture'").fetchone():
+        sources['capture'] = 'first, last, frames, tcp_rx, tcp_tx, udp_rx, udp_tx, other_rx, other_tx'
+    for table, fields in sources.items():
+        for bucket, uuid, interface, *values in database.execute(
                 f'SELECT bucket, network, iface, {fields} FROM {table} WHERE bucket>=? AND bucket<?',
                 range_filter):
             label = profiles.get(uuid, 'Unassigned network')
@@ -324,28 +369,51 @@ def summary(database, since, before, network, grouping):
             group = groups.setdefault((period, uuid, interface), {
                 'period': period, 'network': label, 'profile_uuid': uuid or None, 'interface': interface,
                 'rx_bytes': 0, 'tx_bytes': 0, 'observed_seconds': 0, 'counter_resets': 0,
-                'first_observed': None, 'last_observed': None, 'apps': {},
+                'first_observed': None, 'last_observed': None, 'apps': {}, 'capture': None,
             })
             if table == 'app':
-                totals = group['apps'].setdefault(extra[0], {'app': extra[0], 'rx_bytes': 0, 'tx_bytes': 0})
-            else:
-                first, last, seconds, resets = extra
+                rx, tx, name = values
+                totals = group['apps'].setdefault(name, {'app': name, 'rx_bytes': 0, 'tx_bytes': 0})
+                totals['rx_bytes'] += rx
+                totals['tx_bytes'] += tx
+            elif table == 'link':
+                rx, tx, first, last, seconds, resets = values
                 group['first_observed'] = min(group['first_observed'] or first, first)
                 group['last_observed'] = max(group['last_observed'] or last, last)
                 group['observed_seconds'] += seconds
                 group['counter_resets'] += resets
-                totals = group
-            totals['rx_bytes'] += rx
-            totals['tx_bytes'] += tx
+                group['rx_bytes'] += rx
+                group['tx_bytes'] += tx
+            else:
+                first, last, frames, *counts = values
+                if group['capture'] is None:
+                    group['capture'] = {
+                        'first_sample': first, 'last_sample': last, 'frames': 0,
+                        'unidentified': {kind: {'rx_bytes': 0, 'tx_bytes': 0} for kind in UNKNOWN_TYPES},
+                    }
+                capture = group['capture']
+                capture['first_sample'] = min(capture['first_sample'], first)
+                capture['last_sample'] = max(capture['last_sample'], last)
+                capture['frames'] += frames
+                for index, kind in enumerate(UNKNOWN_TYPES):
+                    capture['unidentified'][kind]['rx_bytes'] += counts[2 * index]
+                    capture['unidentified'][kind]['tx_bytes'] += counts[2 * index + 1]
 
     for group in groups.values():
         group['apps'] = sorted(group['apps'].values(), key=lambda a: -a['rx_bytes'] - a['tx_bytes'])
+        capture = group['capture']
         for direction in ('rx', 'tx'):
             key = f'{direction}_bytes'
             measured = sum(app[key] for app in group['apps'])
             delta = group[key] - measured
             group[f'{direction}_unattributed_bytes'] = max(0, delta)
             group[f'{direction}_app_excess_bytes'] = max(0, -delta)
+            if capture is not None:
+                unnamed = sum(counters[key] for counters in capture['unidentified'].values())
+                capture[f'{direction}_remaining_difference_bytes'] = delta - unnamed
+        if capture is not None:
+            for field in ('first_sample', 'last_sample'):
+                capture[field] = dt.datetime.fromtimestamp(capture[field]).astimezone().isoformat(timespec='seconds')
         for field in ('first_observed', 'last_observed'):
             if (stamp := group[field]) is not None:
                 group[field] = dt.datetime.fromtimestamp(stamp).astimezone().isoformat(timespec='seconds')
@@ -483,6 +551,16 @@ def report(args):
                   f"{app['tx_bytes'] / 1e6:>9.2f} MB up")
         down, up = (row[f'{d}_unattributed_bytes'] / 1e6 for d in ('rx', 'tx'))
         print(f'  Unattributed               {down:9.2f} MB down  {up:9.2f} MB up')
+        if (capture := row['capture']) is not None:
+            for kind, counters in capture['unidentified'].items():
+                if counters['rx_bytes'] or counters['tx_bytes']:
+                    label = f'Captured, no app ({kind.upper()})'
+                    print(f"    {label:<24} {counters['rx_bytes'] / 1e6:9.2f} MB down  "
+                          f"{counters['tx_bytes'] / 1e6:9.2f} MB up")
+            down, up = (capture[f'{d}_remaining_difference_bytes'] / 1e6 for d in ('rx', 'tx'))
+            print(f'    Adapter minus capture    {down:9.2f} MB down  {up:9.2f} MB up')
+        elif row['profile_uuid'] and (down or up):
+            print('    No capture breakdown for this period.')
         if row['rx_app_excess_bytes'] or row['tx_app_excess_bytes']:
             print('  App and adapter counters differ. See --json for app bytes above the adapter count.')
         if row['counter_resets']:
