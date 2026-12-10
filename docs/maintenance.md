@@ -852,23 +852,23 @@ recognition of every possible secret. See
 
 ## Codex Remote Control
 
-The Kubuntu desktop profile starts Codex's native app-server daemon from the
-`codex-remote-control.service` systemd user unit. Inspect both layers with:
+The Kubuntu desktop and laptop profiles start Codex's native app-server daemon
+from the `codex-remote-control.service` system unit. Inspect both layers with:
 
 ```bash
-systemctl --user status codex-remote-control.service
+systemctl status codex-remote-control.service
 codex app-server daemon version
 ```
 
-Remote Control has one durable owner per profile. `kubuntu-desktop` is
-headless-only and hides ChatGPT Desktop, so opening a window cannot interrupt
-active remote work. `kubuntu-laptop` uses the normal ChatGPT Desktop and keeps
-the headless unit disabled. There is no routine owner handoff.
+The standalone daemon owns Remote Control on both profiles. Applying either
+profile requires closing ChatGPT Desktop and hides its launcher, since the app
+can register a competing server. The laptop profile still manages the installed
+ChatGPT Desktop package. There is no routine owner handoff.
 
 The unit runs `codex app-server daemon bootstrap --remote-control`. Codex owns
 the control socket, daemon settings, pidfiles, and detached updater; systemd
-only restores that native lifecycle after boot. The desktop profile enables
-user lingering so the unit and daemon remain available after logout. The unit
+only restores that native lifecycle after boot. Both profiles enable user
+lingering so the daemon remains available after logout. The unit
 also restarts after a process or cgroup failure, with bounded retries, so an OOM
 kill cannot leave Remote Control offline indefinitely. On startup it reclaims
 the exact non-remote fallback app-server shape that an SSH client may create

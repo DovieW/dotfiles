@@ -1462,7 +1462,7 @@ class DotCliTests(unittest.TestCase):
         laptop = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         desktop = json.loads((ROOT / "profiles/kubuntu-desktop.yml").read_text())
         self.assertEqual(
-            laptop["features"]["codex_remote_control_mode"], "desktop"
+            laptop["features"]["codex_remote_control_mode"], "headless"
         )
         self.assertEqual(
             desktop["features"]["codex_remote_control_mode"], "headless"
