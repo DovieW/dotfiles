@@ -29,9 +29,10 @@ dot wsl-browser start "$environment_id" --chat-id "$chat_id"
 dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
 ```
 
-Chrome is visible by default. The initial window may appear in front; once the
-user minimizes it, `open` adds a background tab without selecting it. Do not
-raise the window or select tabs just to check that the page loaded. Use
+Chrome is visible by default. `open` switches to the requested page, reusing
+the startup blank tab if it is the only tab. If the user has minimized Chrome
+and wants it to stay out of the way, use `open --background` and don't raise
+the window or select tabs just to check that the page loaded. Use
 `--invisible` only if the user explicitly asks for a headless browser, and do
 not silently fall back to it. Do not restart a live session to switch modes:
 stopping discards the temporary profile and its sign-in state.

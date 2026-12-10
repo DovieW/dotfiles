@@ -125,18 +125,18 @@ class WslBrowserTests(unittest.TestCase):
             self.execute("start", *first)
             self.execute("start", *second)
             cli.return_value = 'daemon is running. args=["--no-headless"]'
-            self.execute("open", *first, "https://example.com/")
+            self.execute("open", *first, "https://example.com/", "--background")
             ssh_mock.assert_not_called()
             cli.assert_called_with(unittest.mock.ANY, "new_page", "https://example.com/", "--background", capture=True)
             with self.assertRaisesRegex(browser.Error, "requires a localhost"):
                 self.execute("open", *first, "http://example.com:5173/", "--from", "dovw")
             url = "http://localhost:5173/app?view=demo#details"
-            self.execute("open", *first, url, "--from", "dovw")
+            self.execute("open", *first, url, "--from", "dovw", "--background")
             opened = cli.call_args.args[2]
             self.assertRegex(opened, r"^http://localhost:\d+/app\?view=demo#details$")
-            self.execute("open", *first, url, "--from", "dovw")
+            self.execute("open", *first, url, "--from", "dovw", "--background")
             self.assertEqual(cli.call_args.args[2], opened)
-            self.execute("open", *second, url, "--from", "dovw")
+            self.execute("open", *second, url, "--from", "dovw", "--background")
             self.assertEqual(len(masters), 2)
             self.assertIn("(active)", self.execute("status", *first))
             cli.return_value = "daemon is not running"
@@ -154,5 +154,22 @@ class WslBrowserTests(unittest.TestCase):
             with patch.object(browser, "forwarded_port", return_value=(29421, True)), \
                     patch.object(browser, "close_forward") as close:
                 with self.assertRaisesRegex(browser.Error, "Chrome could not open"):
-                    self.execute("open", *args, "http://localhost:5173/", "--from", "dovw")
+                    self.execute("open", *args, "http://localhost:5173/", "--from", "dovw", "--background")
                 self.assertTrue(close.call_args.args[0].name.endswith("-5173"))
+
+    def test_foreground_open_reuses_sole_blank_tab_but_preserves_existing_pages(self):
+        target = "https://example.com/"
+        blank = '{"pages":[{"url":"about:blank","id":7}]}'
+        with patch.object(browser, "devtools", side_effect=[
+            blank, '{"message":"Successfully navigated to https://example.com/."}',
+            '{"pages":[{"url":"https://example.org/","id":7}]}', None,
+            blank, '{"message":"Unable to navigate in the selected page."}',
+        ]) as cli:
+            browser.open_tab("session", target, False)
+            cli.assert_called_with(
+                "session", "navigate_page", "7", "--url", target, "--output-format=json", capture=True,
+            )
+            browser.open_tab("session", target, False)
+            cli.assert_called_with("session", "new_page", target, capture=True)
+            with self.assertRaisesRegex(browser.Error, "could not navigate"):
+                browser.open_tab("session", target, False)

@@ -46,6 +46,10 @@ dot wsl-browser status "$environment_id" --chat-id "$chat_id"
 dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
 ```
 
+`open` switches to the requested page by default. If the startup blank tab is
+the only tab, it loads the URL there rather than opening a second tab. Pass
+`--background` to open a separate tab without switching the visible tab.
+
 Use the same chat and environment IDs after reconnecting over SSH. `run` passes
 tool arguments through to `chrome-devtools`; put `--chat-id` before the
 environment ID for `run`. It does not accept a session override. `find`,
@@ -73,8 +77,8 @@ Use an HTTP(S) URL with `localhost` or `127.0.0.1` and an explicit port. The
 server must accept connections on `127.0.0.1` on `dovw`. The CLI uses the
 existing, host-key-verified `dovw` SSH alias **from WSL**. It does not change the
 reverse `ssh wsl` tunnel or its permissions. A separate loopback-only WSL
-listener forwards to that port, and Chrome opens the rewritten URL in a
-background tab. Relative assets and same-origin requests use the same forward;
+listener forwards to that port, and Chrome opens the rewritten URL. Relative
+assets and same-origin requests use the same forward;
 absolute URLs, redirects, app host checks, and TLS certificates are not rewritten.
 
 The forward survives terminal and agent SSH disconnects. The same chat and

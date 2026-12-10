@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import re
@@ -261,6 +262,23 @@ def forwarded_port(db, session, remote_port):
     return local_port, True
 
 
+def open_tab(session, target, background):
+    # Tool output may contain other tabs' sign-in URLs; keep it private.
+    if not background:
+        pages = json.loads(devtools(session, "list_pages", "--output-format=json", capture=True))["pages"]
+        if len(pages) == 1 and pages[0]["url"] == "about:blank":
+            result = json.loads(devtools(
+                session, "navigate_page", str(pages[0]["id"]), "--url", target,
+                "--output-format=json", capture=True,
+            ))
+            # navigate_page reports load errors in its response, not its exit code.
+            if not result.get("message", "").startswith("Successfully navigated to "):
+                raise Error("Chrome could not navigate the blank tab.")
+            return
+    flags = ["--background"] if background else []
+    devtools(session, "new_page", target, *flags, capture=True)
+
+
 def open_url(db, session, args):
     url = urlsplit(args.url)
     if url.scheme not in {"http", "https"} or not url.hostname or url.username is not None:
@@ -273,16 +291,15 @@ def open_url(db, session, args):
         port, new_forward = forwarded_port(db, session, url.port)
         target = url._replace(netloc=f"{url.hostname}:{port}").geturl()
     try:
-        # The CLI returns the full tab list, which can include sign-in URLs.
-        devtools(session, "new_page", target, "--background", capture=True)
-    except subprocess.CalledProcessError:
+        open_tab(session, target, args.background)
+    except (Error, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         if new_forward:
             close_forward(forward_socket(session, url.port))
         raise Error("Chrome could not open the URL; check that the server is reachable from the selected host.") from None
     if args.source:
         print(f"Opened through dovw:{url.port} via 127.0.0.1:{port} (WSL).")
     else:
-        print("Opened a background tab.")
+        print("Opened in a background tab." if args.background else "Opened in the active tab.")
 
 
 def operate(db, args):
@@ -371,6 +388,7 @@ def parser():
             command.add_argument("tool", nargs=argparse.REMAINDER)
         elif action == "open":
             command.add_argument("url")
+            command.add_argument("--background", action="store_true", help="leave the current browser tab active")
             command.add_argument("--from", dest="source", choices=["dovw"],
                                  help="forward the given loopback port on dovw into WSL")
     return cli
