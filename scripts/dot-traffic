@@ -1,0 +1,483 @@
+#!/usr/bin/python3
+"""Local byte counts by physical interface, NetworkManager profile and application."""
+
+import argparse
+from collections import Counter, defaultdict
+from contextlib import closing
+import csv
+import datetime as dt
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+from urllib.request import ProxyHandler, Request, build_opener
+
+DB = Path('/var/lib/dot-traffic/traffic.sqlite3')
+NET = Path('/sys/class/net')
+NM = 'org.freedesktop.NetworkManager'
+NM_PATH = '/org/freedesktop/NetworkManager'
+PROPERTIES = 'org.freedesktop.DBus.Properties'
+LOGIN = 'org.freedesktop.login1'
+SAMPLE_SECONDS = 10
+BUCKET_SECONDS = 900
+RETENTION_DAYS = 180
+WORKER_SECONDS = 3600
+APP = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.+@ -]{0,79}\Z')
+
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS profiles (uuid TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS link (
+    bucket INTEGER, network TEXT, iface TEXT, rx INTEGER, tx INTEGER,
+    first REAL, last REAL, seconds REAL, resets INTEGER,
+    PRIMARY KEY (bucket, network, iface)
+);
+CREATE TABLE IF NOT EXISTS app (
+    bucket INTEGER, network TEXT, iface TEXT, name TEXT, rx INTEGER, tx INTEGER,
+    PRIMARY KEY (bucket, network, iface, name)
+);
+'''
+
+
+def bucket_at(timestamp):
+    return int(timestamp) // BUCKET_SECONDS * BUCKET_SECONDS
+
+
+def parse_app(line):
+    try:
+        owner, tx, rx = line.rsplit('\t', 2)
+        path, pid, uid = owner.rsplit('/', 2)
+        name = path.rsplit('/', 1)[-1]
+        if not pid.isdecimal() or not uid.isdecimal() or int(pid) == 0 or not APP.fullmatch(name):
+            return None
+        received, sent = int(float(rx)), int(float(tx))
+        if min(received, sent) < 0:
+            return None
+        return (name, pid, uid), (received, sent)
+    except (ValueError, OverflowError):
+        return None
+
+
+def app_deltas(previous, current):
+    apps = defaultdict(lambda: [0, 0])
+    for identity, counts in current.items():
+        old = previous.get(identity, (0, 0))
+        rx, tx = (max(0, new - last) for new, last in zip(counts, old))
+        if rx or tx:
+            apps[identity[0]][0] += rx
+            apps[identity[0]][1] += tx
+    return apps
+
+
+def read_links():
+    links = {}
+    for path in NET.iterdir():
+        if not (path / 'device').exists():
+            continue
+        try:
+            links[path.name] = tuple(int((path / entry).read_text()) for entry in
+                                     ('ifindex', 'statistics/rx_bytes', 'statistics/tx_bytes'))
+        except (OSError, ValueError):
+            continue
+    return links
+
+
+class Recorder:
+    def __init__(self, database, profiles, worker):
+        self.database = database
+        self.read_profiles = profiles
+        self.worker = worker
+        self.workers = {}
+        self.links = {}
+        self.profiles = {}
+        self.last_wall = None
+        self.last_mono = None
+        self.last_prune = 0
+
+    def sample(self, capture=True):
+        links = read_links()
+        profiles = self.read_profiles(links)
+        wall, mono = time.time(), time.monotonic()
+        elapsed = mono - self.last_mono if self.last_mono is not None else 0
+        bucket = bucket_at(wall)
+        with self.database:
+            if wall - self.last_prune >= 3600:
+                cutoff = bucket_at(wall - RETENTION_DAYS * 86400)
+                self.database.execute('DELETE FROM link WHERE bucket < ?', (cutoff,))
+                self.database.execute('DELETE FROM app WHERE bucket < ?', (cutoff,))
+                self.database.execute('DELETE FROM profiles WHERE uuid NOT IN '
+                                      '(SELECT network FROM link UNION SELECT network FROM app)')
+                self.last_prune = wall
+            for _, (uuid, name) in profiles.values():
+                self.database.execute('INSERT INTO profiles VALUES (?, ?) ON CONFLICT(uuid) '
+                                      'DO UPDATE SET name=excluded.name WHERE name!=excluded.name', (uuid, name))
+            for iface, current in links.items():
+                if iface not in self.links:
+                    continue
+                old = self.links[iface]
+                reset = old[0] != current[0] or any(a < b for a, b in zip(current[1:], old[1:]))
+                previous = self.profiles.get(iface)
+                network = previous[1][0] if previous and previous == profiles.get(iface) and not reset else ''
+                rx, tx = (0, 0) if reset else tuple(a - b for a, b in zip(current[1:], old[1:]))
+                self.database.execute('''
+                    INSERT INTO link VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx,
+                        first=min(first, excluded.first), last=max(last, excluded.last),
+                        seconds=seconds+excluded.seconds, resets=resets+excluded.resets
+                ''', (bucket, network, iface, rx, tx, min(self.last_wall, wall), wall,
+                      0 if reset else elapsed, int(reset)))
+        for iface, monitor in list(self.workers.items()):
+            if (not capture or self.profiles.get(iface) != profiles.get(iface)
+                    or self.links[iface][0] != links[iface][0]
+                    or monitor.expired(mono)):
+                monitor.stop()
+                del self.workers[iface]
+        self.links, self.profiles = links, profiles
+        self.last_wall, self.last_mono = wall, mono
+        if capture:
+            for iface, (_, (network, _)) in profiles.items():
+                if iface not in self.workers:
+                    self.workers[iface] = self.worker(iface, network, self.record_apps)
+
+    def record_apps(self, interface, network, wall, apps):
+        with self.database:
+            self.database.executemany('''
+                INSERT INTO app VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx
+            ''', [(bucket_at(wall), network, interface, name, *counts) for name, counts in apps.items()])
+
+
+class AppMonitor:
+    def __init__(self, glib, interface, network, record):
+        self.glib = glib
+        self.interface = interface
+        self.network = network
+        self.record = record
+        self.started = time.monotonic()
+        self.frame = None
+        self.previous = {}
+        self.buffer = b''
+        self.process = subprocess.Popen(
+            ['/usr/sbin/nethogs', '-t', '-b', '-C', '-v', '2', '-d', '5', interface],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        self.fd = self.process.stdout.fileno()
+        os.set_blocking(self.fd, False)
+        self.source = glib.io_add_watch(self.fd, glib.PRIORITY_DEFAULT,
+                                        glib.IO_IN | glib.IO_HUP | glib.IO_ERR, self.read)
+
+    def expired(self, mono):
+        return self.process.poll() is not None or mono - self.started >= WORKER_SECONDS
+
+    def stop(self):
+        if self.source:
+            self.glib.source_remove(self.source)
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.process.stdout.close()
+
+    def read(self, fd, _condition):
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return True
+        if not data:
+            self.source = None
+            logging.warning('App accounting stopped for %s. Interface accounting continues.', self.interface)
+            return False
+        lines = (self.buffer + data).split(b'\n')
+        self.buffer = lines.pop()
+        if len(self.buffer) > 65536:
+            self.buffer = b''
+        for line in lines:
+            if line == b'Refreshing:':
+                if self.frame is not None:
+                    changes = app_deltas(self.previous, self.frame)
+                    if changes:
+                        self.record(self.interface, self.network, self.frame_time, changes)
+                    self.previous = self.frame
+                self.frame = {}
+                self.frame_time = time.time()
+            elif self.frame is not None and (entry := parse_app(line.decode(errors='replace'))):
+                identity, counts = entry
+                if identity in self.frame:
+                    counts = tuple(a + b for a, b in zip(counts, self.frame[identity]))
+                self.frame[identity] = counts
+        return True
+
+
+def watch():
+    from gi.repository import Gio, GLib
+
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
+    with closing(sqlite3.connect(DB)) as database:
+        database.executescript(SCHEMA)
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        loop = GLib.MainLoop()
+
+        def call(path, interface, method, args=None):
+            return bus.call_sync(NM, path, interface, method, args, None,
+                                 Gio.DBusCallFlags.NO_AUTO_START, 700, None).unpack()[0]
+
+        def properties(path, interface):
+            return call(path, PROPERTIES, 'GetAll', GLib.Variant('(s)', (interface,)))
+
+        def active_profiles(links):
+            profiles = {}
+            try:
+                devices = call(NM_PATH, NM, 'GetDevices')
+            except GLib.Error:
+                return profiles
+            for path in devices:
+                try:
+                    device = properties(path, NM + '.Device')
+                    iface = device.get('IpInterface') or device.get('Interface')
+                    active = device.get('ActiveConnection')
+                    if iface in links and device['State'] == 100 and active and active != '/':
+                        connection = properties(active, NM + '.Connection.Active')
+                        if connection['State'] == 2:
+                            profiles[iface] = (active, (connection['Uuid'], connection['Id']))
+                except (GLib.Error, KeyError):
+                    continue
+            return profiles
+
+        recorder = Recorder(database, active_profiles, lambda *args: AppMonitor(GLib, *args))
+        sleeping = False
+
+        def sample():
+            if not sleeping:
+                recorder.sample()
+            return True
+
+        def transition(*_args):
+            sample()
+
+        def sleep_event(_bus, _sender, _path, _interface, _signal, params):
+            nonlocal sleeping
+            sleeping, = params.unpack()
+            recorder.sample(capture=not sleeping)
+
+        bus.signal_subscribe(NM, NM + '.Device', 'StateChanged', None, None,
+                             Gio.DBusSignalFlags.NONE, transition)
+        bus.signal_subscribe(NM, NM + '.Connection.Active', 'StateChanged', None, None,
+                             Gio.DBusSignalFlags.NONE, transition)
+        bus.signal_subscribe(LOGIN, LOGIN + '.Manager', 'PrepareForSleep', '/org/freedesktop/login1', None,
+                             Gio.DBusSignalFlags.NONE, sleep_event)
+
+        def stop():
+            loop.quit()
+            return False
+
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, stop)
+        GLib.timeout_add_seconds(SAMPLE_SECONDS, sample)
+        recorder.sample()
+        try:
+            loop.run()
+        finally:
+            recorder.sample(capture=False)
+
+
+def date_arg(value):
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError('expected a date in YYYY-MM-DD format') from exc
+
+
+def period_at(bucket, grouping):
+    if grouping == 'total':
+        return 'total'
+    stamp = dt.datetime.fromtimestamp(bucket).astimezone()
+    if grouping == 'day':
+        return stamp.date().isoformat()
+    return stamp.isoformat(timespec='minutes')
+
+
+def summary(database, since, before, network, grouping):
+    range_filter = (dt.datetime.combine(since, dt.time.min).timestamp(),
+                    dt.datetime.combine(before, dt.time.min).timestamp())
+    profiles = dict(database.execute('SELECT uuid, name FROM profiles'))
+    groups = {}
+    for table in ('link', 'app'):
+        fields = 'rx, tx, first, last, seconds, resets' if table == 'link' else 'rx, tx, name'
+        for bucket, uuid, interface, rx, tx, *extra in database.execute(
+                f'SELECT bucket, network, iface, {fields} FROM {table} WHERE bucket>=? AND bucket<?',
+                range_filter):
+            label = profiles.get(uuid, 'Unassigned network')
+            if network is not None and network not in (uuid, label):
+                continue
+            if grouping == 'hour':
+                bucket -= bucket % 3600
+            period = period_at(bucket, grouping)
+            group = groups.setdefault((period, uuid, interface), {
+                'period': period, 'network': label, 'profile_uuid': uuid or None, 'interface': interface,
+                'rx_bytes': 0, 'tx_bytes': 0, 'observed_seconds': 0, 'counter_resets': 0,
+                'first_observed': None, 'last_observed': None, 'apps': {},
+            })
+            if table == 'app':
+                totals = group['apps'].setdefault(extra[0], {'app': extra[0], 'rx_bytes': 0, 'tx_bytes': 0})
+            else:
+                first, last, seconds, resets = extra
+                group['first_observed'] = min(group['first_observed'] or first, first)
+                group['last_observed'] = max(group['last_observed'] or last, last)
+                group['observed_seconds'] += seconds
+                group['counter_resets'] += resets
+                totals = group
+            totals['rx_bytes'] += rx
+            totals['tx_bytes'] += tx
+
+    for group in groups.values():
+        group['apps'] = sorted(group['apps'].values(), key=lambda a: -a['rx_bytes'] - a['tx_bytes'])
+        for direction in ('rx', 'tx'):
+            key = f'{direction}_bytes'
+            measured = sum(app[key] for app in group['apps'])
+            delta = group[key] - measured
+            group[f'{direction}_unattributed_bytes'] = max(0, delta)
+            group[f'{direction}_app_excess_bytes'] = max(0, -delta)
+        for field in ('first_observed', 'last_observed'):
+            if (stamp := group[field]) is not None:
+                group[field] = dt.datetime.fromtimestamp(stamp).astimezone().isoformat(timespec='seconds')
+        group['observed_seconds'] = round(group['observed_seconds'], 1)
+    return [groups[key] for key in sorted(groups)]
+
+
+def app_activity(since, before):
+    opener = build_opener(ProxyHandler({}))
+    base = 'http://127.0.0.1:5600/api/0'
+
+    def request(path, payload=None):
+        data = json.dumps(payload).encode() if payload is not None else None
+        with opener.open(Request(base + path, data, {'Content-Type': 'application/json'}),
+                         timeout=5) as response:
+            return json.load(response)
+
+    buckets = request('/buckets')
+    host = os.uname().nodename
+    window, afk = (f'aw-watcher-{kind}_{host}' for kind in ('window', 'afk'))
+    if window not in buckets or afk not in buckets:
+        raise ValueError('ActivityWatch app and idle buckets are unavailable for this computer')
+    start, end = (dt.datetime.combine(day, dt.time.min).astimezone().isoformat()
+                  for day in (since, before))
+    events, = request('/query/', {
+        'timeperiods': [f'{start}/{end}'],
+        'query': [
+            f'windows = query_bucket({json.dumps(window)});',
+            f'idle = query_bucket({json.dumps(afk)});',
+            'active = filter_keyvals(idle, "status", ["not-afk"]);',
+            'RETURN = filter_period_intersect(windows, active);',
+        ],
+    })
+    for event in events:
+        if app := event['data'].get('app'):
+            start = dt.datetime.fromisoformat(event['timestamp']).timestamp()
+            yield start, start + event['duration'], app
+
+
+def site_activity(path):
+    columns = ('Website Domain', 'Visit Start Time', 'Visit End Time')
+    with path.open(encoding='utf-8-sig', newline='') as source:
+        reader = csv.DictReader(source)
+        if not set(columns).issubset(reader.fieldnames or ()):
+            raise ValueError('expected a timestamped HoursWatch CSV export')
+        for row in reader:
+            site, start, end = (row[column] for column in columns)
+            if not site or not start or not end:
+                raise ValueError(f'invalid HoursWatch record on CSV line {reader.line_num}')
+            yield (dt.datetime.fromisoformat(start).timestamp(),
+                   dt.datetime.fromisoformat(end).timestamp(), site)
+
+
+def activity_totals(rows, activity):
+    periods = {row['period'] for row in rows}
+    totals = defaultdict(Counter)
+    for start, end, label in activity:
+        while start < end:
+            bucket = bucket_at(start)
+            stop = min(end, bucket + BUCKET_SECONDS)
+            period = period_at(bucket, '15min')
+            if period in periods:
+                totals[period][label] += stop - start
+            start = stop
+    return totals
+
+
+def report(args):
+    today = dt.date.today()
+    since = args.since or today - dt.timedelta(days=29)
+    before = args.before or today + dt.timedelta(days=1)
+    if since >= before:
+        raise ValueError('--before must be later than --since')
+    with closing(sqlite3.connect(DB.as_uri() + '?mode=ro', uri=True)) as database:
+        rows = summary(database, since, before, args.network, args.by)
+    activity = {}
+    if args.with_activity:
+        activity['foreground_apps'] = activity_totals(rows, app_activity(since, before))
+    if args.site_usage:
+        activity['foreground_sites'] = activity_totals(rows, site_activity(args.site_usage))
+    for row in rows:
+        for field, totals in activity.items():
+            row[field] = [{'name': name, 'active_seconds': round(seconds, 1)}
+                          for name, seconds in totals[row['period']].most_common()]
+    if args.json:
+        print(json.dumps({'since': since.isoformat(), 'before': before.isoformat(),
+                          'group_by': args.by, 'rows': rows}, indent=2))
+        return
+    if not rows:
+        print('No traffic observations match the requested dates and network.')
+    for row in rows:
+        print(f"{row['period']}  {row['network']!r}  {row['interface']}  "
+              f"{row['rx_bytes'] / 1e9:.3f} GB down  {row['tx_bytes'] / 1e9:.3f} GB up")
+        for app in row['apps'][:args.top]:
+            print(f"  {app['app']:<26} {app['rx_bytes'] / 1e6:>9.2f} MB down  "
+                  f"{app['tx_bytes'] / 1e6:>9.2f} MB up")
+        down, up = (row[f'{d}_unattributed_bytes'] / 1e6 for d in ('rx', 'tx'))
+        print(f'  Unattributed               {down:9.2f} MB down  {up:9.2f} MB up')
+        if row['rx_app_excess_bytes'] or row['tx_app_excess_bytes']:
+            print('  App and adapter counters differ. See --json for app bytes above the adapter count.')
+        if row['counter_resets']:
+            print(f"  Counter discontinuities: {row['counter_resets']}")
+        for field, label in (('foreground_apps', 'Foreground apps in this time window'),
+                             ('foreground_sites', 'Foreground sites in this time window')):
+            if field in row:
+                items = (f"{item['name']} {item['active_seconds'] / 60:.1f} min"
+                         for item in row[field][:args.top])
+                print(f"  {label}: {', '.join(items) or 'no observations'}")
+
+
+def main():
+    if sys.argv[1:] == ['watch']:
+        watch()
+        return
+    parser = argparse.ArgumentParser(description='Report locally recorded network and app usage.')
+    parser.add_argument('--network', help='NetworkManager connection name or UUID')
+    parser.add_argument('--since', type=date_arg, help='Inclusive local calendar date, default last 30 days')
+    parser.add_argument('--before', type=date_arg, help='Exclusive local calendar date, default tomorrow')
+    parser.add_argument('--by', choices=('total', 'day', 'hour', '15min'), default='total')
+    parser.add_argument('--top', type=int, default=10, help='App rows per group in text output')
+    parser.add_argument('--json', action='store_true', help='Include all app rows and coverage fields')
+    parser.add_argument('--with-activity', action='store_true', help='Include local ActivityWatch app time')
+    parser.add_argument('--site-usage', type=Path, help='Include site time from a local HoursWatch CSV export')
+    args = parser.parse_args()
+    if args.top < 0:
+        parser.error('--top must be nonnegative')
+    if (args.with_activity or args.site_usage) and args.by != '15min':
+        parser.error('activity correlation requires --by 15min')
+    try:
+        report(args)
+    except (sqlite3.Error, ValueError, OSError) as exc:
+        parser.exit(1, f'dot-traffic: {exc}\n')
+
+
+if __name__ == '__main__':
+    main()

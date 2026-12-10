@@ -147,6 +147,76 @@ export includes matching captures. Check service output with
 The existing short display capture still records the connector and backlight
 during the initial wake.
 
+### Network data usage
+
+On the IdeaPad, `dot-traffic` reports received and sent bytes by NetworkManager
+connection and shows the applications associated with that traffic. Use a
+connection name such as `green` or a profile UUID. The date arguments use
+local calendar days and `--before` is exclusive.
+
+```sh
+dot-traffic --network green --since 2026-12-10 --before 2027-01-10
+dot-traffic --network green --by day
+dot-traffic --network green --by 15min --json
+```
+
+The service reads the physical adapter's kernel byte counters every ten
+seconds and on NetworkManager connection changes. Traffic around a connection
+change goes under **Unassigned network** when the samples cannot put it on one
+profile. A counter reset is reported as a discontinuity. The service also
+samples at suspend and resume and does not schedule any wakes.
+
+NetHogs attributes TCP and UDP on the physical interface to local applications
+where it can find the socket owner. The report keeps that layer's measurements
+and adapter totals, including bytes without an app match. Short-lived or shared
+sockets, capture drops, changes within a reporting bucket, and differences in
+how the counters count bytes can affect the match. Browser traffic is grouped
+by executable. VPN traffic on the physical adapter is attributed to the VPN
+process where visible. Virtual interfaces are excluded so tunnel bytes are
+counted only once.
+
+Records are aggregated in 15-minute buckets using the interval end timestamp.
+The SQLite database under `/var/lib/dot-traffic` retains up to 180 days for
+arbitrary billing periods and is readable by local administrators. It stores
+profile names and UUIDs, interface names, application basenames, timestamps,
+and counts. Packet contents, URLs, addresses, and process arguments are omitted
+from storage. The collector sends no network traffic. Coverage starts when
+the service is enabled, and estimates from older diagnostic logs remain
+separate. Carrier totals can include traffic from other devices.
+
+Install or reapply only this recorder with
+`dot apply --profile kubuntu-laptop --tags traffic`.
+
+### App and website activity
+
+ActivityWatch provides the local app and idle timeline at
+[127.0.0.1:5600](http://127.0.0.1:5600/). On the IdeaPad it runs as the
+`activitywatch-local.service` and `activitywatch-kde.service` user services
+using the upstream Linux release. The KDE watcher replaces window titles before
+storage. Its configuration is in `~/.config/activitywatch/kde-app-only.toml`.
+The first app measurement follows a window focus change. Pause app collection
+with `systemctl --user stop activitywatch-kde.service` and resume with
+`systemctl --user start activitywatch-kde.service`.
+
+[HoursWatch](https://github.com/azeezv/HoursWatch) can collect foreground
+website usage in Chrome by domain and export the visit timeline as a CSV.
+Export from the same computer and timezone. HoursWatch exports local clock
+times without UTC offsets, so repeated clock times during the fall DST
+transition can be ambiguous.
+
+```sh
+dot-traffic --network green --by 15min --with-activity
+dot-traffic --network green --by 15min --with-activity --site-usage ~/Downloads/hourswatch-all-history.csv --json
+```
+
+The report shows foreground app and domain time in the same 15-minute windows
+as the selected network's traffic. ActivityWatch time counts periods with
+observed keyboard or mouse activity according to its idle timeout. If Wi-Fi
+switches mid-window, the displayed app and website activity can span both
+connections. Background transfers still count in the network measurements.
+Website time does not identify which site generated a transfer. This report
+reads the local activity sources on demand and leaves their histories in place.
+
 ### Wake source
 
 The systemd sleep hook records each sleep attempt before the kernel transition

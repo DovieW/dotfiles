@@ -1,0 +1,24 @@
+[Unit]
+Description=Record local network and application data usage
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/bin/dot-traffic watch
+UnsetEnvironment=LD_PRELOAD
+Environment=LC_ALL=C
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+UMask=0027
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/dot-traffic
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -208,6 +208,16 @@
       when: dot_profile_data.features.diagnostics | default(false)
       tags: [diagnostics]
 
+    - name: Account for the IdeaPad's hotspot and network traffic
+      ansible.builtin.include_tasks:
+        file: tasks/traffic.yml
+        apply:
+          tags: [traffic]
+      when:
+        - dot_profile_data.features.diagnostics | default(false)
+        - ansible_facts.hostname == 'dovie-ideapad-linux'
+      tags: [traffic]
+
     - name: Configure increased inotify capacity
       ansible.builtin.include_tasks:
         file: tasks/inotify.yml

@@ -1,0 +1,45 @@
+---
+- name: Install NetHogs for local traffic attribution
+  become: true
+  ansible.builtin.apt:
+    name: [nethogs, python3-gi]
+    state: present
+    install_recommends: false
+
+- name: Create the local traffic database directory
+  become: true
+  ansible.builtin.file:
+    path: /var/lib/dot-traffic
+    state: directory
+    owner: root
+    group: adm
+    mode: "2750"
+
+- name: Install the traffic recorder and report command
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/scripts/dot-traffic"
+    dest: /usr/local/bin/dot-traffic
+    owner: root
+    group: root
+    mode: "0755"
+  register: dot_traffic_script
+
+- name: Install the traffic recorder service
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/systemd/system/dot-traffic.service"
+    dest: /etc/systemd/system/dot-traffic.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: dot_traffic_unit
+
+- name: Activate local traffic recording
+  become: true
+  ansible.builtin.systemd_service:
+    name: dot-traffic.service
+    daemon_reload: "{{ dot_traffic_unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if dot_traffic_unit.changed or dot_traffic_script.changed else 'started' }}"
+  when: not ansible_check_mode
