@@ -75,20 +75,24 @@ class WslBrowserTests(unittest.TestCase):
                 self.assertNotIn(session, daemons)
                 self.assertIn("--isolated", args)
                 self.assertIn("--chromeArg=--profile-directory=policy-checks", args)
+                self.assertIn("--headless=false" if kwargs.get("visible") else "--headless=true", args)
                 daemons[session] = "--no-headless" if kwargs.get("visible") else "--headless"
             elif command == "stop":
                 del daemons[session]
 
         with patch.object(browser, "devtools", side_effect=devtools) as cli:
             first = ("start", env, "--chat-id", "chat-first")
-            self.assertIn("(headless)", self.execute(*first))
-            self.assertIn("(headless)", self.execute(*first))
+            self.assertIn("(visible)", self.execute(*first))
+            self.assertIn("(visible)", self.execute(*first))
             with self.assertRaisesRegex(browser.Error, "already running"):
-                self.execute(*first, "--visible")
+                self.execute(*first, "--invisible")
             second = "--chat-id", "chat-second"
             with self.assertRaisesRegex(browser.Error, "no running session"):
                 self.execute("run", *second, env, "list_pages")
-            self.assertIn("(visible)", self.execute("start", env, *second, "--visible"))
+            self.assertIn("(headless)", self.execute("start", env, *second, "--invisible"))
+            self.assertIn("(headless)", self.execute("start", env, *second, "--invisible"))
+            with self.assertRaisesRegex(browser.Error, "already running"):
+                self.execute("start", env, *second)
             self.assertIn("Running sessions: 2", self.execute("show", env))
             with self.assertRaisesRegex(browser.Error, "do not pass a session ID"):
                 self.execute("run", *second, env, "list_pages", "--session-id=abcd")

@@ -113,8 +113,8 @@ dot
 ```
 
 For isolated browser work in WSL, use [`dot wsl-browser`](docs/wsl-browser.md).
-It finds saved environments by repository, folder, or description and runs
-Chrome headless unless you explicitly request a visible sign-in window.
+It finds saved environments by repository, folder, or description and opens
+a visible WSLg Chrome window by default. Use `--invisible` only on request.
 
 Unknown computers receive a safe baseline rather than every machine-sensitive
 setting. Bootstrap writes a local agent handoff; open a coding agent in the

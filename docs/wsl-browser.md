@@ -33,7 +33,7 @@ Use the printed environment ID. Set `--path` explicitly when an SSH shell's
 working directory is not the project. Reusing an environment does not share
 its browser sessions. Each chat gets its own named, temporary Chrome profile.
 
-## Work quietly
+## Start and use a session
 
 ```bash
 dot wsl-browser start "$environment_id" --chat-id "$chat_id"
@@ -47,11 +47,14 @@ tool arguments through to `chrome-devtools`; put `--chat-id` before the
 environment ID for `run`. It does not accept a session override. `find`,
 `create`, `show`, and `status` do not start Chrome.
 
-Use `start --visible` only when the user is ready to see the window or sign in.
+`start` opens a visible WSLg window by default. Agents use `start --invisible`
+for headless Chrome only when the user explicitly requests it. Use the same
+mode on follow-up starts; the command won't restart a live session to switch
+modes. Stopping and starting in a different mode loses sign-in and tabs.
+
 The user enters their credentials and completes MFA in the WSLg window. Once
 they minimize it, use background tabs and avoid selecting tabs or raising the
-window unless needed. A live session is not restarted to switch modes. Stopping
-and starting in a different mode loses sign-in and tabs.
+window unless needed.
 
 If the workload requires an approved proxy, pass `start --proxy` with its
 credential-free URL and explicit port. Check the route from the shell in WSL;

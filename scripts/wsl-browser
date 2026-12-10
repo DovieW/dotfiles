@@ -155,19 +155,20 @@ def start(db, env, args):
         )
         session = session_id(db, args)
         mode = live_mode(session)
-        if mode and ((args.visible and mode != "visible") or proxy):
+        requested_mode = "headless" if args.invisible else "visible"
+        if mode and (mode != requested_mode or proxy):
             raise Error("Session is already running. Stop it explicitly before changing mode or proxy.")
         if mode is None:
-            mode = "visible" if args.visible else "headless"
+            mode = requested_mode
             profile = re.sub(r"[^a-z0-9]+", "-", env["name"].lower()).strip("-")[:60] or "workload"
             launch = [
-                "start", f"--headless={'false' if args.visible else 'true'}", "--isolated",
+                "start", f"--headless={'true' if args.invisible else 'false'}", "--isolated",
                 "--executablePath=/usr/bin/google-chrome", f"--chromeArg=--profile-directory={profile}",
                 "--allowUnrestrictedPaths=false", "--performanceCrux=false",
             ]
             if proxy:
                 launch.append(f"--proxyServer={proxy}")
-            devtools(session, *launch, visible=args.visible)
+            devtools(session, *launch, visible=not args.invisible)
             try:
                 # The CLI starts Chrome lazily; this opens only the initial blank page.
                 devtools(session, "list_pages", capture=True)
@@ -249,7 +250,8 @@ def parser():
         command.add_argument("--chat-id", required=True, type=nonempty)
         command.add_argument("environment")
         if action == "start":
-            command.add_argument("--visible", action="store_true", help="show Chrome on the Windows desktop")
+            command.add_argument("--invisible", action="store_true",
+                                 help="run Chrome headless instead of showing the default WSLg window")
             command.add_argument("--proxy", help="approved credential-free WSL proxy URL")
         elif action == "run":
             command.add_argument("tool", nargs=argparse.REMAINDER)
