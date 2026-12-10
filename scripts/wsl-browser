@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -26,7 +28,7 @@ def registry():
     path = root / "registry.sqlite3"
     if path.is_symlink():
         raise Error(f"Registry must not be a symlink: {path}")
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     with db:
         db.executescript("""
@@ -38,6 +40,10 @@ def registry():
             CREATE TABLE IF NOT EXISTS sessions (
                 environment TEXT NOT NULL, chat TEXT NOT NULL,
                 id TEXT NOT NULL UNIQUE, PRIMARY KEY(environment, chat)
+            );
+            CREATE TABLE IF NOT EXISTS forwards (
+                session TEXT NOT NULL, remote_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
+                PRIMARY KEY(session, remote_port)
             );
         """)
     return db
@@ -98,10 +104,15 @@ def create(db, args):
     show_environment(db.execute("SELECT * FROM environments WHERE id = ?", (env_id,)).fetchone())
 
 
-def devtools(session, *arguments, capture=False, visible=False):
+def user_runtime():
     runtime = Path("/run/user") / str(os.getuid())
     if not runtime.is_dir() or runtime.stat().st_uid != os.getuid():
         raise Error(f"WSL user runtime directory is unavailable: {runtime}")
+    return runtime
+
+
+def devtools(session, *arguments, capture=False, visible=False):
+    runtime = user_runtime()
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), CHROME_DEVTOOLS_SESSION_ID=session,
                CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS="1")
     if visible:
@@ -185,6 +196,95 @@ def session_id(db, args):
     return row["id"] if row else None
 
 
+def forward_socket(session, remote_port):
+    root = user_runtime() / "wsl-browser"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise Error(f"Forward runtime directory must be private and owned by you: {root}")
+    return root / f"{session}-{remote_port}"
+
+
+def ssh_forward(control, *options):
+    try:
+        # A backgrounded SSH master may keep its stderr descriptor open.
+        with tempfile.TemporaryFile(mode="w+t") as log:
+            result = subprocess.run(
+                ["ssh", "-x", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                 "-o", "ForwardAgent=no", "-o", "ConnectTimeout=5", "-S", str(control),
+                 *options, "dovw"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, timeout=15,
+            )
+            log.seek(0)
+            return result.returncode, log.read()
+    except subprocess.TimeoutExpired as exc:
+        raise Error("SSH forwarding through dovw timed out.") from exc
+
+
+def forward_alive(control):
+    if not control.exists():
+        return False
+    code, error = ssh_forward(control, "-O", "check")
+    if code == 0:
+        return True
+    if "Connection refused" in error or "No such file or directory" in error:
+        return False
+    raise Error(f"Could not check the dovw forward: {error.strip()}")
+
+
+def close_forward(control):
+    if forward_alive(control):
+        code, error = ssh_forward(control, "-O", "exit")
+        if code != 0 and forward_alive(control):
+            raise Error(f"Could not close the dovw forward: {error.strip()}")
+
+
+def forwarded_port(db, session, remote_port):
+    control = forward_socket(session, remote_port)
+    row = db.execute(
+        "SELECT local_port FROM forwards WHERE session = ? AND remote_port = ?", (session, remote_port)
+    ).fetchone()
+    if forward_alive(control):
+        if row is None:
+            raise Error("Found an unregistered forward; stop this session before retrying.")
+        return row["local_port"], False
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        local_port = reservation.getsockname()[1]
+    code, error = ssh_forward(
+        control, "-fNT", "-M", "-o", "ExitOnForwardFailure=yes",
+        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+        "-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}",
+    )
+    if code != 0 or not forward_alive(control):
+        raise Error(f"Could not forward dovw port {remote_port}: {error.strip() or 'SSH did not stay running'}")
+    db.execute("INSERT OR REPLACE INTO forwards VALUES (?, ?, ?)", (session, remote_port, local_port))
+    return local_port, True
+
+
+def open_url(db, session, args):
+    url = urlsplit(args.url)
+    if url.scheme not in {"http", "https"} or not url.hostname or url.username is not None:
+        raise Error("Pass an HTTP(S) URL without embedded credentials.")
+    if args.source and (url.hostname not in {"localhost", "127.0.0.1"} or not url.port):
+        raise Error("--from dovw requires a localhost or 127.0.0.1 URL with an explicit port.")
+    target = args.url
+    new_forward = False
+    if args.source:
+        port, new_forward = forwarded_port(db, session, url.port)
+        target = url._replace(netloc=f"{url.hostname}:{port}").geturl()
+    try:
+        # The CLI returns the full tab list, which can include sign-in URLs.
+        devtools(session, "new_page", target, "--background", capture=True)
+    except subprocess.CalledProcessError:
+        if new_forward:
+            close_forward(forward_socket(session, url.port))
+        raise Error("Chrome could not open the URL; check that the server is reachable from the selected host.") from None
+    if args.source:
+        print(f"Opened through dovw:{url.port} via 127.0.0.1:{port} (WSL).")
+    else:
+        print("Opened a background tab.")
+
+
 def operate(db, args):
     env = db.execute("SELECT * FROM environments WHERE id = ?", (args.environment,)).fetchone()
     if env is None:
@@ -205,16 +305,29 @@ def operate(db, args):
                    for arg in tool[1:] if arg.startswith("-")):
                 raise Error("The wrapper selects the session; do not pass a session ID to Chrome DevTools.")
         with db:
-            if args.action == "stop":
+            if args.action in {"open", "stop"}:
                 db.execute("BEGIN IMMEDIATE")
             session = session_id(db, args)
             mode = live_mode(session) if session else None
             if args.action == "status":
                 print(f"Session: {session or '(none)'} ({mode or 'stopped'})")
+                for row in db.execute("SELECT remote_port, local_port FROM forwards WHERE session = ?", (session,)):
+                    active = forward_alive(forward_socket(session, row["remote_port"]))
+                    print(f"  Forward: 127.0.0.1:{row['local_port']} -> dovw:{row['remote_port']}"
+                          f" ({'active' if active else 'stopped'})")
+            elif args.action == "stop" and session:
+                # Check the session's sockets even if the registry write was interrupted.
+                for control in forward_socket(session, 0).parent.glob(f"{session}-*"):
+                    close_forward(control)
+                db.execute("DELETE FROM forwards WHERE session = ?", (session,))
+                if mode:
+                    devtools(session, "stop")
+                else:
+                    print("Session is already stopped; forwards cleaned up.")
             elif mode is None:
                 raise Error("This chat has no running session for this environment; use start.")
-            elif args.action == "stop":
-                devtools(session, "stop")
+            elif args.action == "open":
+                open_url(db, session, args)
             else:
                 devtools(session, *tool)
 
@@ -243,7 +356,8 @@ def parser():
     for action, help_text in [
         ("start", "start or reuse this chat's Chrome session"),
         ("status", "check this chat's session without starting Chrome"),
-        ("stop", "close this chat's session and its temporary profile"),
+        ("stop", "close this chat's session, temporary profile, and forwards"),
+        ("open", "open a URL in this chat's live browser, optionally forwarding from dovw"),
         ("run", "run a Chrome DevTools tool in this chat's live session"),
     ]:
         command = actions.add_parser(action, help=help_text)
@@ -255,6 +369,10 @@ def parser():
             command.add_argument("--proxy", help="approved credential-free WSL proxy URL")
         elif action == "run":
             command.add_argument("tool", nargs=argparse.REMAINDER)
+        elif action == "open":
+            command.add_argument("url")
+            command.add_argument("--from", dest="source", choices=["dovw"],
+                                 help="forward the given loopback port on dovw into WSL")
     return cli
 
 

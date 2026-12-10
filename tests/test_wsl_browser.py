@@ -21,6 +21,7 @@ class WslBrowserTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(browser.Path, "home", return_value=self.home))
+        self.enterContext(patch.object(browser, "user_runtime", return_value=self.home))
         self.db = self.enterContext(contextlib.closing(browser.registry()))
         self.out = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
@@ -99,3 +100,59 @@ class WslBrowserTests(unittest.TestCase):
             self.execute("stop", env, *second)
             self.assertIn("Running sessions: 1", self.execute("show", env))
             self.assertEqual(sum(call.args[1] == "start" for call in cli.call_args_list), 2)
+
+    def test_open_reuses_loopback_forward_and_stop_cleans_only_current_chat(self):
+        env = self.create(self.home, "Local dev", "Read-only")
+        first = (env, "--chat-id", "chat-first")
+        second = (env, "--chat-id", "chat-second")
+        masters = set()
+
+        def ssh(control, *options):
+            if options == ("-O", "check"):
+                return (0, "") if control in masters else (1, "Connection refused")
+            if options == ("-O", "exit"):
+                masters.remove(control)
+                control.unlink()
+            else:
+                self.assertIn("ExitOnForwardFailure=yes", options)
+                self.assertRegex(options[options.index("-L") + 1], r"^127\.0\.0\.1:\d+:127\.0\.0\.1:5173$")
+                control.touch()
+                masters.add(control)
+            return 0, ""
+
+        with patch.object(browser, "ssh_forward", side_effect=ssh) as ssh_mock, \
+                patch.object(browser, "devtools", return_value="daemon is not running") as cli:
+            self.execute("start", *first)
+            self.execute("start", *second)
+            cli.return_value = 'daemon is running. args=["--no-headless"]'
+            self.execute("open", *first, "https://example.com/")
+            ssh_mock.assert_not_called()
+            cli.assert_called_with(unittest.mock.ANY, "new_page", "https://example.com/", "--background", capture=True)
+            with self.assertRaisesRegex(browser.Error, "requires a localhost"):
+                self.execute("open", *first, "http://example.com:5173/", "--from", "dovw")
+            url = "http://localhost:5173/app?view=demo#details"
+            self.execute("open", *first, url, "--from", "dovw")
+            opened = cli.call_args.args[2]
+            self.assertRegex(opened, r"^http://localhost:\d+/app\?view=demo#details$")
+            self.execute("open", *first, url, "--from", "dovw")
+            self.assertEqual(cli.call_args.args[2], opened)
+            self.execute("open", *second, url, "--from", "dovw")
+            self.assertEqual(len(masters), 2)
+            self.assertIn("(active)", self.execute("status", *first))
+            cli.return_value = "daemon is not running"
+            self.execute("stop", *first)
+            self.assertEqual(len(masters), 1)
+            self.assertIn("(active)", self.execute("status", *second))
+
+    def test_failed_navigation_closes_a_new_forward(self):
+        env = self.create(self.home, "Local dev", "Read-only")
+        args = (env, "--chat-id", "chat-first")
+        with patch.object(browser, "devtools", return_value="daemon is not running") as cli:
+            self.execute("start", *args)
+            cli.side_effect = ['daemon is running. args=["--no-headless"]',
+                               subprocess.CalledProcessError(1, ["chrome-devtools"], output="private URL")]
+            with patch.object(browser, "forwarded_port", return_value=(29421, True)), \
+                    patch.object(browser, "close_forward") as close:
+                with self.assertRaisesRegex(browser.Error, "Chrome could not open"):
+                    self.execute("open", *args, "http://localhost:5173/", "--from", "dovw")
+                self.assertTrue(close.call_args.args[0].name.endswith("-5173"))

@@ -38,8 +38,7 @@ its browser sessions. Each chat gets its own named, temporary Chrome profile.
 ```bash
 dot wsl-browser start "$environment_id" --chat-id "$chat_id"
 dot wsl-browser status "$environment_id" --chat-id "$chat_id"
-dot wsl-browser run --chat-id "$chat_id" "$environment_id" new_page about:blank --background
-dot wsl-browser stop "$environment_id" --chat-id "$chat_id"
+dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
 ```
 
 Use the same chat and environment IDs after reconnecting over SSH. `run` passes
@@ -55,6 +54,36 @@ modes. Stopping and starting in a different mode loses sign-in and tabs.
 The user enters their credentials and completes MFA in the WSLg window. Once
 they minimize it, use background tabs and avoid selecting tabs or raising the
 window unless needed.
+
+## Forward a dev server on `dovw`
+
+By default, `open` uses the network as seen from WSL. If the server is listening
+on `dovw` instead, opt in explicitly:
+
+```bash
+dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id" --from dovw
+```
+
+Use an HTTP(S) URL with `localhost` or `127.0.0.1` and an explicit port. The
+server must accept connections on `127.0.0.1` on `dovw`. The CLI uses the
+existing, host-key-verified `dovw` SSH alias **from WSL**. It does not change the
+reverse `ssh wsl` tunnel or its permissions. A separate loopback-only WSL
+listener forwards to that port, and Chrome opens the rewritten URL in a
+background tab. Relative assets and same-origin requests use the same forward;
+absolute URLs, redirects, app host checks, and TLS certificates are not rewritten.
+
+The forward survives terminal and agent SSH disconnects. The same chat and
+environment reuse it for the same remote port. `status` shows the local port
+and whether the SSH forward is running; a running forward doesn't mean the
+application is healthy. Use `open` again to reconnect a dropped forward.
+
+When finished, stop the browser and its forwards unless the user asks to keep
+them open. Run `stop` even if Chrome already exited so it also removes the
+forward. Stop only your own session.
+
+```bash
+dot wsl-browser stop "$environment_id" --chat-id "$chat_id"
+```
 
 If the workload requires an approved proxy, pass `start --proxy` with its
 credential-free URL and explicit port. Check the route from the shell in WSL;
