@@ -3925,16 +3925,26 @@ def apply_direct(
                 destination.unlink()
                 changes += 1
         desktop_override = Path.home() / ".local/share/applications/chatgpt.desktop"
+        autostart_override = CONFIG_DIR.parent / "autostart/chatgpt.desktop"
+        hidden_chatgpt = ROOT / "config/applications/chatgpt-headless.desktop"
         if remote_mode == "headless":
-            changes += int(
-                link_file(
-                    ROOT / "config/applications/chatgpt-headless.desktop",
-                    desktop_override,
-                )
-            )
-        elif desktop_override.is_symlink():
-            desktop_override.unlink()
-            changes += 1
+            changes += int(link_file(hidden_chatgpt, desktop_override))
+            changes += int(link_file(hidden_chatgpt, autostart_override))
+            if features.get("kde") and command_exists("kreadconfig6") and command_exists("kwriteconfig6"):
+                session_key = ["--file", "ksmserverrc", "--group", "General", "--key", "excludeApps"]
+                exclusions = run(["kreadconfig6", *session_key], capture=True).stdout.strip()
+                apps = re.split(r"[:,]", exclusions) if exclusions else []
+                missing = [name for name in ("ChatGPT", "chatgpt") if name not in apps]
+                if missing:
+                    run(["kwriteconfig6", *session_key, ",".join(apps + missing)])
+                    changes += 1
+        else:
+            if desktop_override.is_symlink():
+                desktop_override.unlink()
+                changes += 1
+            if autostart_override.is_symlink() and autostart_override.resolve() == hidden_chatgpt:
+                autostart_override.unlink()
+                changes += 1
         legacy_unit_names = (
             "codex-remote-control-refresh.service",
             "codex-remote-control-refresh.path",

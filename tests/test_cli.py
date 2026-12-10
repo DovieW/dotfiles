@@ -2190,7 +2190,7 @@ else:
         self.assertIn('"$vp_path" env on pm', installer)
         self.assertIn('config.get("packageManagerShimModes")', installer)
 
-    def test_kubuntu_manages_chatgpt_desktop_from_openai_repository(self):
+    def test_chatgpt_desktop_is_opt_in_and_uses_openai_repository(self):
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         catalog = json.loads((ROOT / "packages/catalog.yml").read_text())
         role = (ROOT / "ansible/tasks/chatgpt.yml").read_text()
@@ -2198,7 +2198,7 @@ else:
         key = ROOT / "config/apt/chatgpt-archive-keyring.asc"
         source = ROOT / "config/apt/chatgpt.sources"
 
-        self.assertTrue(profile["features"]["chatgpt_desktop"])
+        self.assertFalse(profile["features"]["chatgpt_desktop"])
         self.assertNotIn("chatgpt", profile["packages"]["apt"])
         self.assertEqual(catalog["tools"]["chatgpt"]["provider"], "apt")
         self.assertIn("tasks/chatgpt.yml", playbook)

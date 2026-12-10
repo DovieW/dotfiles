@@ -8,7 +8,7 @@
     "anydesk": false,
     "anarlog": true,
     "bluetooth_playback_only": true,
-    "chatgpt_desktop": true,
+    "chatgpt_desktop": false,
     "chrome_devtools_cli": true,
     "playwright_cli": true,
     "codexbar": true,

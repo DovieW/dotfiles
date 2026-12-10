@@ -862,8 +862,9 @@ codex app-server daemon version
 
 The standalone daemon owns Remote Control on both profiles. Applying either
 profile requires closing ChatGPT Desktop and hides its launcher, since the app
-can register a competing server. The laptop profile still manages the installed
-ChatGPT Desktop package. There is no routine owner handoff.
+can register a competing server. Both profiles leave ChatGPT Desktop provisioning
+disabled and exclude the app from Plasma session restore. There is no routine
+owner handoff.
 
 The unit runs `codex app-server daemon bootstrap --remote-control`. Codex owns
 the control socket, daemon settings, pidfiles, and detached updater; systemd
