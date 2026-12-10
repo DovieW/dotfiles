@@ -38,6 +38,23 @@ Use the printed environment ID. Set `--path` explicitly when an SSH shell's
 working directory is not the project. Reusing an environment does not share
 its browser sessions. Each chat gets its own named, temporary Chrome profile.
 
+## Maintain the bookmarks bar
+
+```bash
+dot wsl-browser bookmarks list "$environment_id"
+dot wsl-browser bookmarks add "$environment_id" "https://example.com/docs" --title "Project docs"
+dot wsl-browser bookmarks remove "$environment_id" "https://example.com/docs"
+```
+
+Agents can curate stable links essential to the environment, such as project
+docs or the repository home, without asking first. Adding an existing URL
+renames it. Don't save temporary forwarded ports, sign-in links, or URLs
+containing credentials. Bookmarks persist in the private environment registry
+and appear in Chrome's native bookmarks bar when a new session starts. Existing
+sessions are not restarted, and Chrome UI edits are not synced back. Use the
+CLI to save changes for future sessions. Session cleanup still removes the
+temporary profile, including its browsing data and sign-ins.
+
 ## Start and use a session
 
 ```bash

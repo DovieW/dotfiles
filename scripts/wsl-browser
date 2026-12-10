@@ -46,6 +46,10 @@ def registry():
                 session TEXT NOT NULL, remote_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
                 PRIMARY KEY(session, remote_port)
             );
+            CREATE TABLE IF NOT EXISTS bookmarks (
+                environment TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,
+                PRIMARY KEY(environment, url)
+            );
         """)
     return db
 
@@ -150,6 +154,40 @@ def live_mode(session):
     raise Error("Could not determine Chrome daemon status and mode.")
 
 
+def browser_runtime():
+    root = user_runtime() / "wsl-browser"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise Error(f"Browser runtime directory must be private and owned by you: {root}")
+    return root
+
+
+def remove_seeded_profile(session):
+    root = browser_runtime() / f"profile-{session}"
+    if root.exists():
+        shutil.rmtree(root)
+
+
+def seed_profile(session, name, bookmarks):
+    root = browser_runtime() / f"profile-{session}"
+    profile = root / name
+    profile.mkdir(mode=0o700, parents=True)
+    # Chrome preference and bookmark files are initialized before Chrome opens the profile.
+    roots = {
+        key: {"id": str(index), "name": label, "type": "folder", "children": []}
+        for index, (key, label) in enumerate(
+            (("bookmark_bar", "Bookmarks bar"), ("other", "Other bookmarks"), ("synced", "Mobile bookmarks")), 1
+        )
+    }
+    roots["bookmark_bar"]["children"] = [
+        {"id": str(index), "guid": str(uuid4()), "type": "url", "name": row["title"], "url": row["url"]}
+        for index, row in enumerate(bookmarks, 4)
+    ]
+    (profile / "Bookmarks").write_text(json.dumps({"roots": roots, "version": 1}), encoding="utf-8")
+    (profile / "Preferences").write_text(json.dumps({"bookmark_bar": {"show_on_all_tabs": True}}), encoding="utf-8")
+    return root
+
+
 def start(db, env, args):
     proxy = args.proxy
     if proxy:
@@ -173,19 +211,29 @@ def start(db, env, args):
         if mode is None:
             mode = requested_mode
             profile = re.sub(r"[^a-z0-9]+", "-", env["name"].lower()).strip("-")[:60] or "workload"
+            bookmarks = db.execute(
+                "SELECT title, url FROM bookmarks WHERE environment = ? ORDER BY rowid", (env["id"],)
+            ).fetchall()
+            remove_seeded_profile(session)
             launch = [
-                "start", f"--headless={'true' if args.invisible else 'false'}", "--isolated",
+                "start", f"--headless={'true' if args.invisible else 'false'}",
                 "--executablePath=/usr/bin/google-chrome", f"--chromeArg=--profile-directory={profile}",
                 "--allowUnrestrictedPaths=false", "--performanceCrux=false",
             ]
             if proxy:
                 launch.append(f"--proxyServer={proxy}")
-            devtools(session, *launch, visible=not args.invisible)
             try:
+                if bookmarks:
+                    launch.append(f"--userDataDir={seed_profile(session, profile, bookmarks)}")
+                else:
+                    launch.append("--isolated")
+                devtools(session, *launch, visible=not args.invisible)
                 # The CLI starts Chrome lazily; this opens only the initial blank page.
                 devtools(session, "list_pages", capture=True)
-            except subprocess.CalledProcessError:
-                devtools(session, "stop", capture=True)
+            except (subprocess.CalledProcessError, Error, OSError):
+                if live_mode(session):
+                    devtools(session, "stop", capture=True)
+                remove_seeded_profile(session)
                 raise
     print(f"Session: {session} ({mode})")
 
@@ -198,11 +246,7 @@ def session_id(db, args):
 
 
 def forward_socket(session, remote_port):
-    root = user_runtime() / "wsl-browser"
-    root.mkdir(mode=0o700, exist_ok=True)
-    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
-        raise Error(f"Forward runtime directory must be private and owned by you: {root}")
-    return root / f"{session}-{remote_port}"
+    return browser_runtime() / f"{session}-{remote_port}"
 
 
 def ssh_forward(control, *options):
@@ -302,6 +346,27 @@ def open_url(db, session, args):
         print("Opened in a background tab." if args.background else "Opened in the active tab.")
 
 
+def manage_bookmarks(db, args):
+    env = args.environment
+    if args.bookmark_action == "list":
+        for row in db.execute("SELECT title, url FROM bookmarks WHERE environment = ? ORDER BY rowid", (env,)):
+            print(f"{row['title']}\t{row['url']}")
+        return
+    url = urlsplit(args.url)
+    if (url.scheme not in {"http", "https"} or not url.hostname or url.username is not None
+            or url.query or url.fragment):
+        raise Error("Bookmarks must be stable HTTP(S) URLs without credentials, queries, or fragments.")
+    with db:
+        if args.bookmark_action == "add":
+            db.execute(
+                """INSERT INTO bookmarks VALUES (?, ?, ?)
+                   ON CONFLICT(environment, url) DO UPDATE SET title = excluded.title""",
+                (env, args.url, args.title),
+            )
+        elif not db.execute("DELETE FROM bookmarks WHERE environment = ? AND url = ?", (env, args.url)).rowcount:
+            raise Error("That bookmark is not in this environment.")
+
+
 def operate(db, args):
     env = db.execute("SELECT * FROM environments WHERE id = ?", (args.environment,)).fetchone()
     if env is None:
@@ -313,6 +378,8 @@ def operate(db, args):
         print(f"  Running sessions: {count}")
     elif args.action == "start":
         start(db, env, args)
+    elif args.action == "bookmarks":
+        manage_bookmarks(db, args)
     else:
         if args.action == "run":
             tool = args.tool
@@ -341,6 +408,7 @@ def operate(db, args):
                     devtools(session, "stop")
                 else:
                     print("Session is already stopped; forwards cleaned up.")
+                remove_seeded_profile(session)
             elif mode is None:
                 raise Error("This chat has no running session for this environment; use start.")
             elif args.action == "open":
@@ -370,6 +438,15 @@ def parser():
     new.add_argument("--chat-title", required=True, type=nonempty)
     show = actions.add_parser("show", help="show environment metadata and running session count")
     show.add_argument("environment")
+    bookmarks = actions.add_parser("bookmarks", help="curate an environment's Chrome bookmarks bar")
+    items = bookmarks.add_subparsers(dest="bookmark_action", required=True)
+    for action in ("list", "add", "remove"):
+        command = items.add_parser(action)
+        command.add_argument("environment")
+        if action != "list":
+            command.add_argument("url", type=nonempty)
+        if action == "add":
+            command.add_argument("--title", required=True, type=nonempty)
     for action, help_text in [
         ("start", "start or reuse this chat's Chrome session"),
         ("status", "check this chat's session without starting Chrome"),

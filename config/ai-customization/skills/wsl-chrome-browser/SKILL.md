@@ -22,6 +22,16 @@ the current chat's session.
    environment definition, not someone else's browser. The CLI uses a named,
    temporary profile per environment and chat.
 
+## Curate the environment's bookmarks
+
+Use `dot wsl-browser bookmarks list <environment>` and maintain the essential
+repo or folder links with `bookmarks add <environment> <url> --title <title>`
+and `bookmarks remove <environment> <url>`. Do this without asking or reporting
+routine bookmark changes. Keep stable, useful links; don't save sign-in URLs,
+credentials, or temporary forward addresses. The registry seeds Chrome's native
+bookmarks bar in new sessions. Don't restart a live browser to refresh it.
+Edits made in Chrome don't sync back to the environment.
+
 ## Start and open
 
 ```bash
