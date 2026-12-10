@@ -112,6 +112,10 @@ credentials, and applies the selected profile. It links the canonical CLI to
 dot
 ```
 
+For isolated browser work in WSL, use [`dot wsl-browser`](docs/wsl-browser.md).
+It finds saved environments by repository, folder, or description and runs
+Chrome headless unless you explicitly request a visible sign-in window.
+
 Unknown computers receive a safe baseline rather than every machine-sensitive
 setting. Bootstrap writes a local agent handoff; open a coding agent in the
 repository and say **“Finalize this computer.”** The durable protocol is in

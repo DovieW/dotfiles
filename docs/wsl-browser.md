@@ -1,0 +1,65 @@
+# WSL browser environments
+
+`dot wsl-browser` runs inside WSL2, directly or through an existing SSH command
+that lands in WSL. It uses Linux Google Chrome and the standalone
+`chrome-devtools` CLI. Neither a browser server nor a Chrome debugging port is
+needed. Use `bin/dot` from this checkout if `dot` is not on your WSL `PATH`.
+
+## Find an environment first
+
+```bash
+dot wsl-browser find --here
+dot wsl-browser find --path /path/to/project --query "admin portal"
+dot wsl-browser show "$environment_id"
+```
+
+`find` matches folders above or below the requested path and environments in the
+same Git repository, including Git worktrees. Without a path filter, it
+searches the whole registry. Each environment has its own ID, name,
+description, folder, optional Git association, and creator chat ID and title.
+`show` also reports how many sessions are running.
+
+If there is no suitable environment, take the actual chat ID and title from
+your agent host's current chat metadata. For nested chats, use the nested chat's
+ID and title, not the parent session's. Don't invent another chat's ID.
+
+```bash
+dot wsl-browser create --name "Admin portal checks" \
+  --description "Read-only policy verification for this repository" \
+  --chat-id "$chat_id" --chat-title "$chat_title"
+```
+
+Use the printed environment ID. Set `--path` explicitly when an SSH shell's
+working directory is not the project. Reusing an environment does not share
+its browser sessions. Each chat gets its own named, temporary Chrome profile.
+
+## Work quietly
+
+```bash
+dot wsl-browser start "$environment_id" --chat-id "$chat_id"
+dot wsl-browser status "$environment_id" --chat-id "$chat_id"
+dot wsl-browser run --chat-id "$chat_id" "$environment_id" new_page about:blank --background
+dot wsl-browser stop "$environment_id" --chat-id "$chat_id"
+```
+
+Use the same chat and environment IDs after reconnecting over SSH. `run` passes
+tool arguments through to `chrome-devtools`; put `--chat-id` before the
+environment ID for `run`. It does not accept a session override. `find`,
+`create`, `show`, and `status` do not start Chrome.
+
+Use `start --visible` only when the user is ready to see the window or sign in.
+The user enters their credentials and completes MFA in the WSLg window. Once
+they minimize it, use background tabs and avoid selecting tabs or raising the
+window unless needed. A live session is not restarted to switch modes. Stopping
+and starting in a different mode loses sign-in and tabs.
+
+If the workload requires an approved proxy, pass `start --proxy` with its
+credential-free URL and explicit port. Check the route from the shell in WSL;
+SSH may not inherit the desktop shell's proxy settings. Do not copy cookies or
+profiles between sessions, or expose sign-in URLs, tokens, or auth headers.
+
+The registry is local to the WSL user at `~/.local/state/wsl-browser/`. It
+stores metadata, not browsing data or credentials. Chat IDs tell the wrapper
+which session to use; they are not an access-control boundary between processes
+running as the same WSL user. Only use your own chat ID. There is no cross-chat
+attach command.

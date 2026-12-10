@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Discover private browser environments and run Chrome in WSL."""
+
+import argparse
+from contextlib import closing
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+
+class Error(Exception):
+    pass
+
+
+def registry():
+    root = Path.home() / ".local/state/wsl-browser"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise Error(f"Registry directory must be private and owned by you: {root}")
+    path = root / "registry.sqlite3"
+    if path.is_symlink():
+        raise Error(f"Registry must not be a symlink: {path}")
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    with db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS environments (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
+                folder TEXT NOT NULL, repo TEXT, creator_id TEXT NOT NULL, creator_title TEXT NOT NULL,
+                UNIQUE(folder, name COLLATE NOCASE)
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                environment TEXT NOT NULL, chat TEXT NOT NULL,
+                id TEXT NOT NULL UNIQUE, PRIMARY KEY(environment, chat)
+            );
+        """)
+    return db
+
+
+def scope(path):
+    folder = Path(path).expanduser().resolve(strict=True)
+    if not folder.is_dir():
+        raise Error(f"Not a folder: {folder}")
+    result = subprocess.run(
+        ["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        text=True, capture_output=True,
+    )
+    if result.returncode == 0:
+        return folder, str(Path(result.stdout.strip()).resolve())
+    if "not a git repository" not in result.stderr:
+        raise Error(f"Could not determine Git scope for {folder}: {result.stderr.strip()}")
+    return folder, None
+
+
+def show_environment(env):
+    print(f"{env['id']}  {env['name']}")
+    print(f"  Description: {env['description']}")
+    print(f"  Folder: {env['folder']}")
+    print(f"  Git common directory: {env['repo'] or '(none)'}")
+    print(f"  Creator chat: {env['creator_title']} ({env['creator_id']})")
+
+
+def find(db, args):
+    folder, repo = scope(args.path or ".") if args.here or args.path else (None, None)
+    terms = (args.query or "").casefold().split()
+    matches = []
+    for env in db.execute("SELECT * FROM environments ORDER BY name COLLATE NOCASE, folder"):
+        path = Path(env["folder"])
+        if folder is not None and not (
+            path.is_relative_to(folder) or folder.is_relative_to(path) or (repo and repo == env["repo"])
+        ):
+            continue
+        if all(term in f"{env['name']} {env['description']}".casefold() for term in terms):
+            matches.append(env)
+    if not matches:
+        print("No matching browser environments.")
+    for env in matches:
+        show_environment(env)
+
+
+def create(db, args):
+    folder, repo = scope(args.path)
+    env_id = str(uuid4())
+    with db:
+        result = db.execute(
+            """INSERT INTO environments VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(folder, name COLLATE NOCASE) DO NOTHING""",
+            (env_id, args.name, args.description, str(folder), repo, args.chat_id, args.chat_title),
+        )
+        if not result.rowcount:
+            raise Error("An environment with that name already exists in this folder; use find.")
+    show_environment(db.execute("SELECT * FROM environments WHERE id = ?", (env_id,)).fetchone())
+
+
+def devtools(session, *arguments, capture=False, visible=False):
+    runtime = Path("/run/user") / str(os.getuid())
+    if not runtime.is_dir() or runtime.stat().st_uid != os.getuid():
+        raise Error(f"WSL user runtime directory is unavailable: {runtime}")
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), CHROME_DEVTOOLS_SESSION_ID=session,
+               CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS="1")
+    if visible:
+        if not Path("/tmp/.X11-unix/X0").is_socket():
+            raise Error("WSLg display is unavailable; open WSL on the Windows desktop first.")
+        env["DISPLAY"] = ":0"
+        env.pop("WAYLAND_DISPLAY", None)
+    launcher = shutil.which("chrome-devtools", path=f"{Path.home() / '.local/bin'}:{os.environ.get('PATH', os.defpath)}")
+    if launcher:
+        command = [launcher]
+    elif (Path.home() / ".nvm/nvm.sh").is_file():
+        command = [
+            "bash", "-ec",
+            '. "$HOME/.nvm/nvm.sh" --no-use; nvm use --silent default; exec chrome-devtools "$@"',
+            "chrome-devtools",
+        ]
+    else:
+        raise Error("Install the standalone chrome-devtools CLI in WSL and add it to PATH.")
+    return subprocess.run(
+        [*command, *arguments], env=env, text=True, stdout=subprocess.PIPE if capture else None,
+        check=True,
+    ).stdout
+
+
+def live_mode(session):
+    status = devtools(session, "status", capture=True)
+    if "daemon is not running" in status:
+        return None
+    if "daemon is running" in status:
+        if '"--headless"' in status:
+            return "headless"
+        if '"--no-headless"' in status:
+            return "visible"
+    raise Error("Could not determine Chrome daemon status and mode.")
+
+
+def start(db, env, args):
+    proxy = args.proxy
+    if proxy:
+        url = urlsplit(proxy)
+        if (url.scheme not in {"http", "https", "socks4", "socks5"} or not url.hostname
+                or not url.port or url.username is not None or url.path not in {"", "/"}
+                or url.query or url.fragment):
+            raise Error("Pass an approved credential-free proxy URL with an explicit port.")
+    with db:
+        # Serialize starts so two invocations for the same chat cannot replace each other's daemon.
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "INSERT OR IGNORE INTO sessions VALUES (?, ?, ?)",
+            (env["id"], args.chat_id, str(uuid4())),
+        )
+        session = session_id(db, args)
+        mode = live_mode(session)
+        if mode and ((args.visible and mode != "visible") or proxy):
+            raise Error("Session is already running. Stop it explicitly before changing mode or proxy.")
+        if mode is None:
+            mode = "visible" if args.visible else "headless"
+            profile = re.sub(r"[^a-z0-9]+", "-", env["name"].lower()).strip("-")[:60] or "workload"
+            launch = [
+                "start", f"--headless={'false' if args.visible else 'true'}", "--isolated",
+                "--executablePath=/usr/bin/google-chrome", f"--chromeArg=--profile-directory={profile}",
+                "--allowUnrestrictedPaths=false", "--performanceCrux=false",
+            ]
+            if proxy:
+                launch.append(f"--proxyServer={proxy}")
+            devtools(session, *launch, visible=args.visible)
+            try:
+                # The CLI starts Chrome lazily; this opens only the initial blank page.
+                devtools(session, "list_pages", capture=True)
+            except subprocess.CalledProcessError:
+                devtools(session, "stop", capture=True)
+                raise
+    print(f"Session: {session} ({mode})")
+
+
+def session_id(db, args):
+    row = db.execute(
+        "SELECT id FROM sessions WHERE environment = ? AND chat = ?", (args.environment, args.chat_id)
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def operate(db, args):
+    env = db.execute("SELECT * FROM environments WHERE id = ?", (args.environment,)).fetchone()
+    if env is None:
+        raise Error(f"Unknown environment: {args.environment}")
+    if args.action == "show":
+        show_environment(env)
+        rows = db.execute("SELECT id FROM sessions WHERE environment = ?", (env["id"],))
+        count = sum(live_mode(row["id"]) is not None for row in rows)
+        print(f"  Running sessions: {count}")
+    elif args.action == "start":
+        start(db, env, args)
+    else:
+        if args.action == "run":
+            tool = args.tool
+            if not tool or not re.fullmatch(r"[a-z]+(?:_[a-z]+)+", tool[0]):
+                raise Error("Pass a Chrome DevTools page/tool command such as list_pages.")
+            if any(re.sub(r"[-_]", "", arg.split("=", 1)[0]).lower() == "sessionid"
+                   for arg in tool[1:] if arg.startswith("-")):
+                raise Error("The wrapper selects the session; do not pass a session ID to Chrome DevTools.")
+        with db:
+            if args.action == "stop":
+                db.execute("BEGIN IMMEDIATE")
+            session = session_id(db, args)
+            mode = live_mode(session) if session else None
+            if args.action == "status":
+                print(f"Session: {session or '(none)'} ({mode or 'stopped'})")
+            elif mode is None:
+                raise Error("This chat has no running session for this environment; use start.")
+            elif args.action == "stop":
+                devtools(session, "stop")
+            else:
+                devtools(session, *tool)
+
+
+def nonempty(value):
+    if not value.strip() or any(not char.isprintable() for char in value):
+        raise argparse.ArgumentTypeError("must be nonempty printable text")
+    return value.strip()
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="dot wsl-browser", description=__doc__)
+    actions = cli.add_subparsers(dest="action", required=True)
+    search = actions.add_parser("find", help="search environments by path, repo, or description")
+    search.add_argument("--here", action="store_true", help="match this folder and its Git repo")
+    search.add_argument("--path", help="match the given WSL folder and its Git repo")
+    search.add_argument("--query", help="match words in the name and description")
+    new = actions.add_parser("create", help="register an environment without starting Chrome")
+    new.add_argument("--name", required=True, type=nonempty)
+    new.add_argument("--description", required=True, type=nonempty)
+    new.add_argument("--path", default=".")
+    new.add_argument("--chat-id", required=True, type=nonempty)
+    new.add_argument("--chat-title", required=True, type=nonempty)
+    show = actions.add_parser("show", help="show environment metadata and running session count")
+    show.add_argument("environment")
+    for action, help_text in [
+        ("start", "start or reuse this chat's Chrome session"),
+        ("status", "check this chat's session without starting Chrome"),
+        ("stop", "close this chat's session and its temporary profile"),
+        ("run", "run a Chrome DevTools tool in this chat's live session"),
+    ]:
+        command = actions.add_parser(action, help=help_text)
+        command.add_argument("--chat-id", required=True, type=nonempty)
+        command.add_argument("environment")
+        if action == "start":
+            command.add_argument("--visible", action="store_true", help="show Chrome on the Windows desktop")
+            command.add_argument("--proxy", help="approved credential-free WSL proxy URL")
+        elif action == "run":
+            command.add_argument("tool", nargs=argparse.REMAINDER)
+    return cli
+
+
+def main():
+    args = parser().parse_args()
+    os.umask(0o077)
+    try:
+        if not sys.platform.startswith("linux") or "microsoft-standard-wsl2" not in (
+            Path("/proc/sys/kernel/osrelease").read_text().lower()
+        ):
+            raise Error("This command must run inside WSL2 (locally or via ssh wsl).")
+        with closing(registry()) as db:
+            if args.action == "find":
+                find(db, args)
+            elif args.action == "create":
+                create(db, args)
+            else:
+                operate(db, args)
+    except (Error, OSError, ValueError, sqlite3.Error) as exc:
+        print(f"dot wsl-browser: {exc}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as exc:
+        if exc.output:
+            print(exc.output.strip(), file=sys.stderr)
+        print(f"dot wsl-browser: Chrome DevTools failed (exit {exc.returncode}).", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
