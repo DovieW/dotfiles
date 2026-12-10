@@ -168,12 +168,22 @@ samples at suspend and resume and does not schedule any wakes.
 
 NetHogs attributes TCP and UDP on the physical interface to local applications
 where it can find the socket owner. The report keeps that layer's measurements
-and adapter totals, including bytes without an app match. Short-lived or shared
-sockets, capture drops, changes within a reporting bucket, and differences in
-how the counters count bytes can affect the match. Browser traffic is grouped
-by executable. VPN traffic on the physical adapter is attributed to the VPN
-process where visible. Virtual interfaces are excluded so tunnel bytes are
-counted only once.
+and adapter totals. **Unattributed** is the positive difference between the
+adapter and named app counters. The report also shows bytes NetHogs captured
+without a usable application name by TCP, UDP, or other, and the signed
+adapter-minus-capture difference after counting those bytes. That remaining
+difference can include capture gaps, protocols NetHogs does not count, window
+boundaries, and differences in how the two layers count bytes. A negative
+value means NetHogs counted more bytes in the reporting period. This is not
+a measurement of capture drops.
+
+JSON reports include the first and last trace sample and frame count in
+`capture`. Older rows lack the unidentified capture breakdown, so reports
+spanning those rows include the earlier difference in the remainder. No
+addresses or socket identifiers from unmatched rows are saved. Browser traffic
+is grouped by executable. VPN traffic on the physical adapter is attributed
+to the VPN process where visible. Virtual interfaces are excluded so tunnel
+bytes are counted only once.
 
 Records are aggregated in 15-minute buckets using the interval end timestamp.
 The SQLite database under `/var/lib/dot-traffic` retains up to 180 days for
