@@ -72,6 +72,22 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(totals[period(second, '15min')]['example.org'], 900)
         self.assertNotIn(period(third, '15min'), totals)
 
+    def test_activitywatch_site_output_omits_paths_titles_and_private_tabs(self):
+        stamp = '2026-12-09T12:00:00Z'
+        sites = [
+            {'timestamp': stamp, 'duration': 75,
+             'data': {'url': 'https://user@example.org/private?q=secret#note', 'title': 'Private title'}},
+            {'timestamp': stamp, 'duration': 10,
+             'data': {'url': 'https://example.net/', 'incognito': True}},
+            {'timestamp': stamp, 'duration': 10,
+             'data': {'url': 'file:///home/user/private.html'}},
+        ]
+        expected_start = dt.datetime.fromisoformat(stamp).timestamp()
+        self.assertEqual(
+            list(TRAFFIC['event_intervals'](sites, TRAFFIC['browser_domain'])),
+            [(expected_start, expected_start + 75, 'example.org')],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

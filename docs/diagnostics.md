@@ -198,15 +198,15 @@ The first app measurement follows a window focus change. Pause app collection
 with `systemctl --user stop activitywatch-kde.service` and resume with
 `systemctl --user start activitywatch-kde.service`.
 
-[HoursWatch](https://github.com/azeezv/HoursWatch) can collect foreground
-website usage in Chrome by domain and export the visit timeline as a CSV.
-Export from the same computer and timezone. HoursWatch exports local clock
-times without UTC offsets, so repeated clock times during the fall DST
-transition can be ambiguous.
+Install the official [ActivityWatch Web Watcher](https://chromewebstore.google.com/detail/activitywatch-web-watcher/nglaklhklhcoonedhgnpgddginnjdadi)
+in the Chrome profile to track. Keep its browser name set to Chrome so
+`dot-traffic` can find its local bucket. The extension saves page URLs and tab
+titles in ActivityWatch. The traffic report outputs domain names and omits
+private browsing events.
 
 ```sh
 dot-traffic --network green --by 15min --with-activity
-dot-traffic --network green --by 15min --with-activity --site-usage ~/Downloads/hourswatch-all-history.csv --json
+dot-traffic --network green --by 15min --with-activity --json
 ```
 
 The report shows foreground app and domain time in the same 15-minute windows
@@ -216,6 +216,11 @@ switches mid-window, the displayed app and website activity can span both
 connections. Background transfers still count in the network measurements.
 Website time does not identify which site generated a transfer. This report
 reads the local activity sources on demand and leaves their histories in place.
+
+An existing HoursWatch CSV export can still supply website time through
+`--site-usage PATH`. Its timestamps use the exporting computer's local time
+without UTC offsets, so repeated clock times at the fall DST transition can
+be ambiguous.
 
 ### Wake source
 

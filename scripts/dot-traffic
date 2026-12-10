@@ -16,6 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 DB = Path('/var/lib/dot-traffic/traffic.sqlite3')
@@ -352,7 +353,7 @@ def summary(database, since, before, network, grouping):
     return [groups[key] for key in sorted(groups)]
 
 
-def app_activity(since, before):
+def activitywatch_activity(since, before, include_sites=True):
     opener = build_opener(ProxyHandler({}))
     base = 'http://127.0.0.1:5600/api/0'
 
@@ -369,19 +370,49 @@ def app_activity(since, before):
         raise ValueError('ActivityWatch app and idle buckets are unavailable for this computer')
     start, end = (dt.datetime.combine(day, dt.time.min).astimezone().isoformat()
                   for day in (since, before))
-    events, = request('/query/', {
+    query = [
+        f'windows = query_bucket({json.dumps(window)});',
+        f'idle = query_bucket({json.dumps(afk)});',
+        'active = filter_keyvals(idle, "status", ["not-afk"]);',
+        'apps = filter_period_intersect(windows, active);',
+    ]
+    browser = f'aw-watcher-web-chrome_{host}'
+    sites_available = include_sites and browser in buckets
+    if sites_available:
+        query.extend([
+            f'tabs = query_bucket({json.dumps(browser)});',
+            'tabs = exclude_keyvals(tabs, "incognito", [true]);',
+            'chrome = filter_keyvals(apps, "app", ["google-chrome", "google-chrome-stable", "chrome"]);',
+            'sites = filter_period_intersect(tabs, chrome);',
+            'RETURN = {"apps": apps, "sites": sites};',
+        ])
+    else:
+        query.append('RETURN = {"apps": apps};')
+    result, = request('/query/', {
         'timeperiods': [f'{start}/{end}'],
-        'query': [
-            f'windows = query_bucket({json.dumps(window)});',
-            f'idle = query_bucket({json.dumps(afk)});',
-            'active = filter_keyvals(idle, "status", ["not-afk"]);',
-            'RETURN = filter_period_intersect(windows, active);',
-        ],
+        'query': query,
     })
+    apps = event_intervals(result['apps'], lambda data: data.get('app'))
+    sites = event_intervals(result['sites'], browser_domain) if sites_available else None
+    return apps, sites
+
+
+def browser_domain(data):
+    if data.get('incognito'):
+        return None
+    try:
+        url = urlsplit(data.get('url') or '')
+        if url.scheme in ('http', 'https'):
+            return url.hostname
+    except ValueError:
+        return None
+
+
+def event_intervals(events, label_for):
     for event in events:
-        if app := event['data'].get('app'):
+        if label := label_for(event['data']):
             start = dt.datetime.fromisoformat(event['timestamp']).timestamp()
-            yield start, start + event['duration'], app
+            yield start, start + event['duration'], label
 
 
 def site_activity(path):
@@ -421,18 +452,27 @@ def report(args):
     with closing(sqlite3.connect(DB.as_uri() + '?mode=ro', uri=True)) as database:
         rows = summary(database, since, before, args.network, args.by)
     activity = {}
+    site_source = None
     if args.with_activity:
-        activity['foreground_apps'] = activity_totals(rows, app_activity(since, before))
+        apps, sites = activitywatch_activity(since, before, include_sites=not args.site_usage)
+        activity['foreground_apps'] = activity_totals(rows, apps)
+        if sites is not None:
+            activity['foreground_sites'] = activity_totals(rows, sites)
+            site_source = 'activitywatch_chrome'
     if args.site_usage:
         activity['foreground_sites'] = activity_totals(rows, site_activity(args.site_usage))
+        site_source = 'hourswatch_csv'
     for row in rows:
         for field, totals in activity.items():
             row[field] = [{'name': name, 'active_seconds': round(seconds, 1)}
                           for name, seconds in totals[row['period']].most_common()]
     if args.json:
         print(json.dumps({'since': since.isoformat(), 'before': before.isoformat(),
-                          'group_by': args.by, 'rows': rows}, indent=2))
+                          'group_by': args.by, 'site_activity_source': site_source,
+                          'rows': rows}, indent=2))
         return
+    if args.with_activity and site_source is None:
+        print('ActivityWatch Chrome website history is unavailable.')
     if not rows:
         print('No traffic observations match the requested dates and network.')
     for row in rows:
@@ -466,7 +506,7 @@ def main():
     parser.add_argument('--by', choices=('total', 'day', 'hour', '15min'), default='total')
     parser.add_argument('--top', type=int, default=10, help='App rows per group in text output')
     parser.add_argument('--json', action='store_true', help='Include all app rows and coverage fields')
-    parser.add_argument('--with-activity', action='store_true', help='Include local ActivityWatch app time')
+    parser.add_argument('--with-activity', action='store_true', help='Include local ActivityWatch app and Chrome domain time')
     parser.add_argument('--site-usage', type=Path, help='Include site time from a local HoursWatch CSV export')
     args = parser.parse_args()
     if args.top < 0:
