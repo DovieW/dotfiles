@@ -5,6 +5,11 @@ that lands in WSL. It uses Linux Google Chrome and the standalone
 `chrome-devtools` CLI. Neither a browser server nor a Chrome debugging port is
 needed. Use `bin/dot` from this checkout if `dot` is not on your WSL `PATH`.
 
+The tracked agent guides are [WSL Chrome](../config/ai-customization/skills/wsl-chrome-browser/SKILL.md)
+and [WSL SSH tunnel](../config/ai-customization/skills/wsl-ssh-tunnel/SKILL.md).
+Keep host-specific setup, private runbooks, keys, and installed skill copies
+outside this public repository.
+
 ## Find an environment first
 
 ```bash
