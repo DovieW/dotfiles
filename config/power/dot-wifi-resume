@@ -1,12 +1,16 @@
 #!/usr/bin/python3
-"""Try saved Wi-Fi profiles after resume or an awake lid open."""
+"""Reconnect Wi-Fi after resume and accept a private home-network hint."""
 
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from ipaddress import IPv4Address, IPv4Network
 import json
 import logging
 import subprocess
 import sys
 from pathlib import Path
-from time import monotonic
+from threading import Thread
+from time import CLOCK_BOOTTIME, clock_gettime, monotonic
 
 LOGIN = "org.freedesktop.login1"
 LOGIN_PATH = "/org/freedesktop/login1"
@@ -24,6 +28,9 @@ FAILED = 120
 READY_SECONDS = 2.5
 FALLBACK_SECONDS = 4.0
 OBSERVE_SECONDS = 12.0
+HOME_SCAN_SECONDS = 10.0
+HOME_AP_MAX_AGE = 15
+TAILSCALE_IPS = IPv4Network("100.64.0.0/10")
 
 
 def profile_order(rows, fallbacks):
@@ -79,6 +86,25 @@ class Network:
         ap = self.get(NM, device, NM + ".Device.Wireless", "ActiveAccessPoint")
         # NetworkManager can create a placeholder AP for an explicit request.
         return ap != "/" and self.get(NM, ap, NM + ".AccessPoint", "LastSeen") >= 0
+
+    def active_id(self, active):
+        return self.get(NM, active, NM + ".Connection.Active", "Id")
+
+    def recent_ap(self, device, ssid):
+        access_points, = self.call(NM, device, NM + ".Device.Wireless", "GetAccessPoints")
+        now = int(clock_gettime(CLOCK_BOOTTIME))
+        for path in access_points:
+            properties, = self.call(NM, path, PROPERTIES, "GetAll", "(s)", (NM + ".AccessPoint",))
+            if bytes(properties["Ssid"]) == ssid and 0 <= now - properties["LastSeen"] <= HOME_AP_MAX_AGE:
+                return path
+        return None
+
+    def scan_for(self, device, ssid):
+        options = {"ssids": self.glib.Variant("aay", [list(ssid)])}
+        self.call(NM, device, NM + ".Device.Wireless", "RequestScan", "(a{sv})", (options,))
+
+    def activate_ap(self, profile, device, ap):
+        self.call(NM, NM_PATH, NM, "ActivateConnection", "(ooo)", (profile, device, ap))
 
     def activate(self, settings, device):
         active, = self.call(NM, NM_PATH, NM, "ActivateConnection", "(ooo)", (settings, device, "/"))
@@ -177,15 +203,110 @@ class Reconnect:
         return True
 
 
+class JoinHome:
+    def __init__(self, network, settings, errors, clock=monotonic):
+        self.network = network
+        self.home = settings["profile"]
+        self.hotspots = settings["hotspots"]
+        self.errors = errors
+        self.clock = clock
+        self.deadline = clock() + HOME_SCAN_SECONDS
+        self.origin = None
+
+    def tick(self):
+        if self.clock() >= self.deadline or not self.network.wifi_enabled():
+            return False
+        devices = self.network.wifi_devices()
+        if len(devices) != 1:
+            return False
+        device, = devices
+        current = self.network.device(device)
+        active = current["ActiveConnection"]
+        if current["State"] != ACTIVATED or not current["Autoconnect"]:
+            return False
+        first = self.origin is None
+        if first:
+            if self.network.active_id(active) not in self.hotspots:
+                return False
+            self.origin = active
+        elif active != self.origin:
+            return False
+
+        ssid = self.home.encode()
+        ap = self.network.recent_ap(device, ssid)
+        if ap is None:
+            if first:
+                try:
+                    self.network.scan_for(device, ssid)
+                except self.errors:
+                    # NetworkManager can decline an explicit scan while busy.
+                    # Watch for its normal scan results until the deadline.
+                    pass
+            return True
+
+        profile = next((path for path, name in self.network.candidates([self.home])
+                        if name == self.home and path in current["AvailableConnections"]), None)
+        if profile is None:
+            return True
+        latest = self.network.device(device)
+        if (latest["ActiveConnection"] == active and latest["State"] == ACTIVATED
+                and latest["Autoconnect"] and profile in latest["AvailableConnections"]
+                and self.network.wifi_enabled()):
+            logging.info("Phone reported home Wi-Fi, switching laptop to %s", self.home)
+            self.network.activate_ap(profile, device, ap)
+        return False
+
+
+class HomeHintServer(HTTPServer):
+    def __init__(self, address, token, notify):
+        self.authorization = b"Bearer " + token
+        self.notify = notify
+        self.next_hint = 0.0
+        super().__init__(address, HomeHintHandler)
+
+    def verify_request(self, request, client_address):
+        return IPv4Address(client_address[0]) in TAILSCALE_IPS
+
+    def get_request(self):
+        request, address = super().get_request()
+        request.settimeout(3)
+        return request, address
+
+
+class HomeHintHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        authorization = self.headers.get("Authorization", "").encode("latin-1")
+        if self.path != "/v1/wifi/home":
+            status = 404
+        elif not hmac.compare_digest(authorization, self.server.authorization):
+            status = 401
+        elif self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
+            status = 400
+        else:
+            status = 202
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        if status == 202 and monotonic() >= self.server.next_hint:
+            self.server.next_hint = monotonic() + 30
+            self.server.notify()
+
+    def log_message(self, _format, *_args):
+        pass
+
+
 def main(config):
     from gi.repository import Gio, GLib
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    fallbacks = json.loads(Path(config).read_text())
+    config_path = Path(config)
+    settings = json.loads(config_path.read_text())
+    fallbacks = settings if isinstance(settings, list) else settings["resume_fallbacks"]
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     network = Network(Gio, GLib, bus)
     timer = None
     sleeping = False
+    home_timer = None
 
     def reconnect(trigger):
         nonlocal timer
@@ -218,6 +339,26 @@ def main(config):
         if changed.get("LidIsClosed") is False and not sleeping and timer is None:
             reconnect("lid open")
 
+    def home_hint():
+        nonlocal home_timer
+        if sleeping or home_timer is not None:
+            return False
+        attempt = JoinHome(network, settings["home_handoff"], (GLib.Error,))
+
+        def tick():
+            nonlocal home_timer
+            try:
+                if not sleeping and attempt.tick():
+                    return True
+            except (GLib.Error, OSError, subprocess.SubprocessError) as exc:
+                logging.info("Home Wi-Fi switch stopped: %s", exc)
+            home_timer = None
+            return False
+
+        if tick():
+            home_timer = GLib.timeout_add(750, tick)
+        return False
+
     bus.signal_subscribe(
         LOGIN, LOGIN + ".Manager", "PrepareForSleep", LOGIN_PATH, None,
         Gio.DBusSignalFlags.NONE, prepare_for_sleep,
@@ -226,6 +367,26 @@ def main(config):
         UPOWER, PROPERTIES, "PropertiesChanged", UPOWER_PATH, UPOWER,
         Gio.DBusSignalFlags.NONE, lid_changed,
     )
+    if isinstance(settings, dict) and settings.get("home_handoff"):
+        server = None
+
+        def start_receiver():
+            nonlocal server
+            try:
+                token = config_path.with_name("dot-wifi-home.token").read_bytes().strip()
+                address = subprocess.check_output(["tailscale", "ip", "-4"], text=True, timeout=3).strip()
+                if len(token) < 32 or IPv4Address(address) not in TAILSCALE_IPS:
+                    raise ValueError("Missing private receiver configuration")
+                server = HomeHintServer((address, settings["home_handoff"]["port"]), token,
+                                        lambda: GLib.idle_add(home_hint))
+                Thread(target=server.serve_forever, daemon=True, name="home-wifi-receiver").start()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return True
+            logging.info("Home Wi-Fi receiver is listening on Tailscale")
+            return False
+
+        if start_receiver():
+            GLib.timeout_add_seconds(30, start_receiver)
     GLib.MainLoop().run()
 
 

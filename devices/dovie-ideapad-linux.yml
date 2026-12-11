@@ -10,7 +10,12 @@
   "wifi_preference": {
     "profile": "Tangerine",
     "autoconnect_priority": 10,
-    "resume_fallbacks": ["Tangerine", "green"]
+    "resume_fallbacks": ["Tangerine", "green"],
+    "home_handoff": {
+      "profile": "Tangerine",
+      "hotspots": ["green", "Dovie's S25 Ultra"],
+      "port": 8744
+    }
   },
   "charge_schedule": {
     "full_charge_windows": [

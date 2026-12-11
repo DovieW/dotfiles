@@ -32,6 +32,21 @@ The airplane key appears as Go in Plasma's shortcuts. Plain F8 keeps its normal 
 See [Remapping laptop hardware keys on Plasma](hardware-keys.md) for the
 diagnostic steps and the reason the extra-button device is reattached.
 
+## Phone-triggered home Wi-Fi
+
+Android Mods can send a home arrival hint to the IdeaPad after joining home
+Wi-Fi. The receiver listens only on the laptop's Tailscale IPv4 address, using
+port 8744, and accepts an empty `POST /v1/wifi/home` with a bearer token.
+Configure the phone with the laptop's full Tailscale MagicDNS name and the
+private token from `~/.config/dot-wifi-home.token`. HTTP 202 acknowledges the
+hint. The laptop may still decide to leave the connection alone.
+
+The watcher only switches to Tangerine from `green` or the saved S25 Ultra
+hotspot profile, and only when the laptop has seen a matching access point
+recently. If needed, it requests one scan and waits briefly. Turning Wi-Fi
+off or disconnecting explicitly takes precedence. Requests never enable
+the radio. Apply with `bin/dot apply --profile kubuntu-laptop --tags wifi-resume`.
+
 ## Optional phone handoff
 
 For one paired headset, Instant Connect can ask Tasker to pause the phone's

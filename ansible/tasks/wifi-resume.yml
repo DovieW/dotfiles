@@ -18,12 +18,29 @@
       mode: "0644"
   register: dot_wifi_resume_files
 
-- name: Install the device's Wi-Fi fallback order
+- name: Install the device's Wi-Fi reconnection settings
   ansible.builtin.copy:
-    content: "{{ dot_device_manifest.wifi_preference.resume_fallbacks | to_json }}\n"
+    content: "{{ dot_device_manifest.wifi_preference | to_json }}\n"
     dest: "{{ ansible_facts.user_dir }}/.config/dot-wifi-resume.json"
     mode: "0644"
   register: dot_wifi_resume_config
+
+- name: Generate a private token for the home Wi-Fi receiver
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - >-
+        import os, secrets, sys;
+        fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600);
+        with_file = os.fdopen(fd, "w");
+        with_file.write(secrets.token_urlsafe(32) + "\n");
+        with_file.close()
+      - "{{ ansible_facts.user_dir }}/.config/dot-wifi-home.token"
+    creates: "{{ ansible_facts.user_dir }}/.config/dot-wifi-home.token"
+  register: dot_wifi_home_token
+  when: dot_device_manifest.wifi_preference.home_handoff is defined
+  no_log: true
 
 - name: Enable the Wi-Fi resume helper
   ansible.builtin.systemd_service:
@@ -31,5 +48,7 @@
     scope: user
     daemon_reload: "{{ dot_wifi_resume_files.changed }}"
     enabled: true
-    state: "{{ 'restarted' if dot_wifi_resume_files.changed or dot_wifi_resume_config.changed else 'started' }}"
+    state: >-
+      {{ 'restarted' if dot_wifi_resume_files.changed or dot_wifi_resume_config.changed
+         or (dot_wifi_home_token.changed | default(false)) else 'started' }}
   when: not ansible_check_mode
