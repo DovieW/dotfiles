@@ -3,9 +3,7 @@
 from contextlib import closing
 from dataclasses import dataclass
 import http.client
-import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 from time import sleep
@@ -206,17 +204,23 @@ def recover_bluetooth(progress, name, interface, properties, supports_stereo, re
 
 
 def release_phone_earbuds(progress, address):
-    config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    from instant_connect_handoff import handoff_config, request_android_mods
+
     try:
-        config = json.loads((config_dir / "instant-connect/phone-handoff.json").read_text())
-        if not isinstance(config, dict) or not isinstance(config.get("device"), str):
+        config = handoff_config()
+        if "android_mods" in config:
+            progress("Releasing the earbuds from your phone…")
+            try:
+                request_android_mods(config["android_mods"], "release", address)
+            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+                return "Android Mods could not confirm release. You can try the laptop connection anyway."
+            return None
+        if config and not isinstance(config.get("device"), str):
             raise ValueError("Missing Bluetooth device address")
-    except FileNotFoundError:
-        return None
     except (OSError, ValueError):
         return "Could not read the phone handoff settings."
 
-    if address.upper() != config["device"].upper():
+    if address.upper() != config.get("device", "").upper():
         return None
     host, token = config.get("host"), config.get("token")
     if not isinstance(host, str) or not host.endswith(".ts.net") or not isinstance(token, str) or not token:

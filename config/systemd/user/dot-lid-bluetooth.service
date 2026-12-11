@@ -1,5 +1,5 @@
 [Unit]
-Description=Turn Bluetooth off when the lid is closed and no devices are connected
+Description=Release Bluetooth audio on laptop lid close and manage idle Bluetooth power
 ConditionPathExists=/proc/acpi/button/lid/LID0/state
 
 [Service]

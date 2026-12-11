@@ -17,11 +17,14 @@
        mode: '0644'}
   register: dot_lid_bluetooth_files
 
-- name: Enable idle Bluetooth power management
+- name: Enable Bluetooth lid management
   ansible.builtin.systemd_service:
     name: dot-lid-bluetooth.service
     scope: user
     daemon_reload: "{{ dot_lid_bluetooth_files.changed }}"
     enabled: true
-    state: "{{ 'restarted' if dot_lid_bluetooth_files.changed else 'started' }}"
+    state: >-
+      {{ 'restarted' if
+         (dot_lid_bluetooth_files.changed or (dot_phone_handoff_client.changed | default(false)))
+         else 'started' }}
   when: not ansible_check_mode

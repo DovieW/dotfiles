@@ -27,7 +27,26 @@
       when: dot_device_manifest.charge_schedule is defined
       tags: [config, power, charge-schedule]
 
-    - name: Manage idle Bluetooth power while the lid is closed
+    - name: Install the Instant Connect phone handoff client
+      when: >-
+        (dot_profile_data.features.kde | default(false)) or
+        (dot_device_manifest.bluetooth_off_when_closed_and_idle | default(false))
+      tags: [config, power, lid-bluetooth, connection-check]
+      block:
+        - name: Create the local executable directory for the handoff client
+          ansible.builtin.file:
+            path: "{{ ansible_facts.user_dir }}/.local/bin"
+            state: directory
+            mode: "0755"
+
+        - name: Install the shared Android Mods client
+          ansible.builtin.copy:
+            src: "{{ dot_repo }}/scripts/instant_connect_handoff.py"
+            dest: "{{ ansible_facts.user_dir }}/.local/bin/instant_connect_handoff.py"
+            mode: "0644"
+          register: dot_phone_handoff_client
+
+    - name: Manage Bluetooth audio and idle power while the lid is closed
       ansible.builtin.import_tasks: tasks/lid-bluetooth.yml
       when: dot_device_manifest.bluetooth_off_when_closed_and_idle | default(false)
       tags: [config, power, lid-bluetooth]
