@@ -1,5 +1,7 @@
 import importlib.machinery
 import importlib.util
+from http.client import HTTPConnection
+from threading import Thread
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -10,6 +12,86 @@ LOADER = importlib.machinery.SourceFileLoader(
 )
 MODULE = importlib.util.module_from_spec(importlib.util.spec_from_loader(LOADER.name, LOADER))
 LOADER.exec_module(MODULE)
+
+
+class HomeWifiTest(unittest.TestCase):
+    def setUp(self):
+        self.network = Mock()
+        self.network.wifi_enabled.return_value = True
+        self.network.wifi_devices.return_value = ["/wifi"]
+        self.network.active_id.return_value = "green"
+        self.network.device.return_value = {
+            "ActiveConnection": "/active", "State": MODULE.ACTIVATED,
+            "Autoconnect": True, "AvailableConnections": ["/home"],
+        }
+        self.network.candidates.return_value = [("/home", "Tangerine")]
+        self.network.recent_ap.return_value = "/ap"
+        self.clock = Mock(return_value=0)
+        self.handoff = MODULE.JoinHome(self.network, {
+            "profile": "Tangerine", "hotspots": ["green", "Phone hotspot"],
+        }, (RuntimeError,), self.clock)
+
+    def test_switches_either_hotspot_to_an_observed_home_access_point(self):
+        for name in ("green", "Phone hotspot"):
+            self.network.active_id.return_value = name
+            self.assertFalse(self.handoff.tick())
+            self.network.activate_ap.assert_called_with("/home", "/wifi", "/ap")
+        self.assertEqual(self.network.activate_ap.call_count, 2)
+
+    def test_wifi_off_or_another_connection_stays_as_it_is(self):
+        self.network.wifi_enabled.return_value = False
+        self.assertFalse(self.handoff.tick())
+        self.network.wifi_devices.assert_not_called()
+        self.network.wifi_enabled.return_value = True
+        self.network.active_id.return_value = "Other Wi-Fi"
+        self.assertFalse(self.handoff.tick())
+        self.network.activate_ap.assert_not_called()
+        self.network.scan_for.assert_not_called()
+
+    def test_missing_home_access_point_gets_one_scan_and_expires(self):
+        self.network.recent_ap.return_value = None
+        self.assertTrue(self.handoff.tick())
+        self.assertTrue(self.handoff.tick())
+        self.network.scan_for.assert_called_once_with("/wifi", b"Tangerine")
+        self.clock.return_value = MODULE.HOME_SCAN_SECONDS
+        self.assertFalse(self.handoff.tick())
+        self.network.activate_ap.assert_not_called()
+
+    def test_manual_switch_during_scan_stops_the_pending_request(self):
+        self.network.recent_ap.return_value = None
+        self.assertTrue(self.handoff.tick())
+        self.network.recent_ap.return_value = "/ap"
+        self.network.device.return_value["ActiveConnection"] = "/different"
+        self.assertFalse(self.handoff.tick())
+        self.network.activate_ap.assert_not_called()
+
+    def test_receiver_delivers_only_authenticated_home_hints(self):
+        class LoopbackServer(MODULE.HomeHintServer):
+            def verify_request(self, _request, _client_address):
+                return True
+
+        notify = Mock()
+        with LoopbackServer(("127.0.0.1", 0), b"test-token", notify) as server:
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                for path, auth, status in [
+                    ("/v1/wifi/home", "Bearer wrong", 401),
+                    ("/v1/wifi/other", "Bearer test-token", 404),
+                    ("/v1/wifi/home", "Bearer test-token", 202),
+                    ("/v1/wifi/home", "Bearer test-token", 202),
+                ]:
+                    connection = HTTPConnection(*server.server_address, timeout=2)
+                    try:
+                        connection.request("POST", path, headers={"Authorization": auth})
+                        with connection.getresponse() as response:
+                            self.assertEqual(response.status, status)
+                    finally:
+                        connection.close()
+            finally:
+                server.shutdown()
+                thread.join()
+        notify.assert_called_once()
 
 
 class WifiResumeTest(unittest.TestCase):

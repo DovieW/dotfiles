@@ -1,5 +1,5 @@
 [Unit]
-Description=Try the last saved Wi-Fi connection after resume or lid open
+Description=Reconnect Wi-Fi after resume, lid open, or a phone home-network hint
 
 [Service]
 Type=exec
