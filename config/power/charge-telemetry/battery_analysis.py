@@ -1,7 +1,7 @@
 """Sleep reconstruction and charging evidence derived from recorded observations."""
 
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from statistics import median
 
@@ -9,6 +9,7 @@ from battery_store import utc
 
 WAKE_TOLERANCE_S = 90
 GAP_MINIMUM_S = 120
+KERNEL_MATCH_S = 2
 
 
 @dataclass
@@ -17,6 +18,7 @@ class Sleep:
     after: dict
     interruptions: list
     verified_mode_change_at_resume: bool = False
+    timing_evidence: str = 'hook_clocks'
 
     @property
     def start(self):
@@ -27,6 +29,21 @@ class Sleep:
         return self.after['timestamp']
 
 
+def kernel_sleep_pairs(rows):
+    pending = {}
+    intervals = defaultdict(list)
+    for row in rows:
+        boot = row.get('boot_id')
+        if row.get('source') != 'kernel_journal' or not boot:
+            continue
+        boot = boot.replace('-', '')
+        if row['kind'] == 'suspend':
+            pending[boot] = row['timestamp']
+        elif row['kind'] == 'resume' and boot in pending:
+            intervals[boot].append((pending.pop(boot), row['timestamp']))
+    return intervals
+
+
 def sleep_pairs(rows, local):
     """Pair complete same-boot hook observations and verify elapsed sleep with both clocks."""
     before = None
@@ -35,6 +52,7 @@ def sleep_pairs(rows, local):
         'collector_start', 'collector_stop',
     }]
     stamps = [row['timestamp'] for row in events]
+    kernel = kernel_sleep_pairs(rows)
     for row in local:
         if row['kind'] == 'suspend':
             before = row
@@ -44,7 +62,17 @@ def sleep_pairs(rows, local):
                 boot = row['boottime_s'] - before['boottime_s']
                 awake = row['monotonic_s'] - before['monotonic_s']
                 start, end = before['timestamp'], row['timestamp']
-                if boot - awake >= 1 and abs(boot - (end - start)) <= 2 and 0 <= awake <= 15:
+                clock_agreement = boot - awake >= 1 and abs(boot - (end - start)) <= 2 and awake >= 0
+                evidence = None
+                if clock_agreement and awake <= 15:
+                    evidence = 'hook_clocks'
+                elif clock_agreement:
+                    matches = sum(abs(start - entry) <= KERNEL_MATCH_S and abs(end - exit) <= KERNEL_MATCH_S
+                                  and exit - entry >= GAP_MINIMUM_S
+                                  for entry, exit in kernel[row['boot_id'].replace('-', '')])
+                    if matches == 1:
+                        evidence = 'kernel_and_hook_clocks'
+                if evidence:
                     between = events[bisect_right(stamps, start):bisect_left(stamps, end)]
                     # A policy reconcile can run beside the post-sleep hook.
                     # Use its producer timestamp even if the collector received it later.
@@ -61,7 +89,7 @@ def sleep_pairs(rows, local):
                                     and 0 <= end - detail['applied_at'] <= 15 and detail.get('percent') == target):
                                 verified.append(event)
                     interruptions = [event['kind'] for event in between if event not in verified]
-                    yield Sleep(before, row, interruptions, bool(verified))
+                    yield Sleep(before, row, interruptions, bool(verified), evidence)
             before = None
 
 
@@ -86,26 +114,35 @@ def endpoint(row):
     return max(0, min(soc - 0.5, energy_pct)), min(100, max(soc + 0.5, energy_pct))
 
 
-def gap_model(sleep):
+def gap_model(sleep, allow_single_plug_in=False):
     """Conditional monotone energy model. No estimate is promoted to measured coverage."""
     a, b = sleep.before, sleep.after
     endpoints = endpoint(a), endpoint(b)
     if (sleep.end - sleep.start < GAP_MINIMUM_S or sleep.interruptions
             or any(value is None for value in endpoints) or not a.get('battery_model')
             or a.get('battery_model') != b.get('battery_model')
-            or a.get('full_wh') != b.get('full_wh')
             or a.get('power_transition') or b.get('power_transition')
-            or a.get('ac_online') is None or a.get('ac_online') != b.get('ac_online')
+            or a.get('ac_online') is None or b.get('ac_online') is None
             or a.get('firmware_mode') is None
             or (a.get('firmware_mode') != b.get('firmware_mode') and not sleep.verified_mode_change_at_resume)):
         return None
     first, last = endpoints
+    if (allow_single_plug_in and a['ac_online'] is False and b['ac_online'] is True
+            and (a.get('battery_power_w') or 0) <= 0 and a.get('battery_status') == 'Discharging'
+            and (b.get('battery_power_w') or 0) >= 0
+            and b.get('battery_status') in ('Charging', 'Full', 'Not charging')):
+        # One plug-in makes the stored-energy maximum an endpoint. Allow gauge
+        # drift by using the smaller endpoint capacity as a conditional floor.
+        peak = min(100, 100 * max(a['stored_wh'], b['stored_wh']) / min(a['full_wh'], b['full_wh']) + 0.5)
+        return 'single_plug_in', first, (last[0], max(last[1], peak)), None
+    if a['full_wh'] != b['full_wh']:
+        return None
     delta = b['stored_wh'] - a['stored_wh']
-    if (a['ac_online'] is False and delta <= 0 and last[0] <= first[1]
+    if (a['ac_online'] is False and b['ac_online'] is False and delta <= 0 and last[0] <= first[1]
             and all((row.get('battery_power_w') or 0) <= 0
                     and row.get('battery_status') != 'Charging' for row in (a, b))):
         return 'monotone_on_battery', first, last, None
-    if (a['ac_online'] is True and delta >= 0 and last[1] >= first[0]
+    if (a['ac_online'] is True and b['ac_online'] is True and delta >= 0 and last[1] >= first[0]
             and a.get('adapter_class') == b.get('adapter_class')
             and usb_signature(a) == usb_signature(b)
             and all((row.get('battery_power_w') or 0) >= 0 for row in (a, b))
@@ -122,6 +159,8 @@ def exposure_windows(sleep, model, level):
     """Return conditional guaranteed and possible time windows above a threshold."""
     direction, first, last, ceiling = model
     start, end = sleep.start, sleep.end
+    if direction == 'single_plug_in':
+        return None, (start, end) if max(first[1], last[1]) > level else None
     increasing = direction == 'monotone_on_same_ac'
     floor, peak = (first, last) if increasing else (last, first)
     whole = start, end
@@ -143,10 +182,10 @@ def overlap(first, last, interval):
     return max(0, min(last, interval[1]) - max(first, interval[0])) if interval else 0
 
 
-def gap_bounds(gaps, sleeps, thresholds):
+def gap_bounds(gaps, sleeps, thresholds, on_ac=False):
     tiers = {str(level): {'lower_seconds': 0, 'upper_seconds': 0} for level in thresholds}
     unknown = sum(b - a for a, b in gaps)
-    modeled = 0
+    modeled = Counter()
     starts, ends = [a for a, _ in gaps], [b for _, b in gaps]
     for sleep, model in sleeps:
         if model is None:
@@ -155,15 +194,19 @@ def gap_bounds(gaps, sleeps, thresholds):
         intersections = [(max(a, sleep.start), min(b, sleep.end)) for a, b in gaps[first:last]]
         if not intersections:
             continue
-        modeled += sum(b - a for a, b in intersections)
+        modeled[model[0]] += sum(b - a for a, b in intersections)
+        if on_ac and model[0] == 'monotone_on_battery':
+            continue
         for level in thresholds:
             certain, possible = exposure_windows(sleep, model, level)
             stats = tiers[str(level)]
             stats['lower_seconds'] += sum(overlap(a, b, certain) for a, b in intersections)
             stats['upper_seconds'] += sum(overlap(a, b, possible) for a, b in intersections)
+    covered = sum(modeled.values())
     for bounds in tiers.values():
-        bounds['upper_seconds'] += max(0, unknown - modeled)
-    return {'modeled_gap_seconds': modeled, 'unmodeled_gap_seconds': max(0, unknown - modeled),
+        bounds['upper_seconds'] += max(0, unknown - covered)
+    return {'modeled_gap_seconds': covered, 'unmodeled_gap_seconds': max(0, unknown - covered),
+            'modeled_gap_seconds_by_model': dict(modeled),
             'conditional_above_threshold_seconds': tiers,
             'unconditional_above_threshold_seconds': {'lower_seconds': 0, 'upper_seconds': unknown}}
 
@@ -178,6 +221,7 @@ def describe_sleep(sleep, model):
         rtc_alarm_after=b.get('rtc_wakealarm'), resume_irq=b.get('wake_irq'),
         observed_interruptions=sleep.interruptions, conditional_model=model[0] if model else None,
         verified_mode_change_at_resume=sleep.verified_mode_change_at_resume,
+        timing_evidence=sleep.timing_evidence,
         conditional_usb_source_ceiling_w=model[3] if model else None,
     )
     if a.get('stored_wh') is not None and b.get('stored_wh') is not None:

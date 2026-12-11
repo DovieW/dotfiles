@@ -424,6 +424,7 @@ def watch():
     event('collector_start')
     capture(True, 'collector_start')
     recover_scheduler_events()
+    recover_kernel_sleep()
     try:
         loop.run()
     finally:
@@ -500,21 +501,42 @@ def historical_rows(paths):
                 timestamp=stamp, detail=values, history_unit=unit)
 
 
-def journal_boundaries(start):
+def journal_sleep_events(start, end=None):
+    until = [f'--until=@{int(end) + 1}'] if end is not None else []
     query = subprocess.run(
         ['/usr/bin/journalctl', '_TRANSPORT=kernel', '--no-pager', '--quiet', '--all',
-         f'--since=@{int(start)}', '--grep=^PM: suspend (entry|exit)', '-o', 'json',
+         f'--since=@{int(start)}', *until, '--grep=^PM: suspend (entry|exit)', '-o', 'json',
          '--output-fields=MESSAGE,_BOOT_ID'],
-        text=True, capture_output=True, timeout=30, check=False,
+        text=True, capture_output=True, timeout=6, check=False,
     )
     for line in query.stdout.splitlines():
         record = json.loads(line)
         message = record.get('MESSAGE')
         if isinstance(message, str):
             phase = 'suspend' if message.startswith('PM: suspend entry') else 'resume'
-            yield 'kernel_journal', phase, {
-                'timestamp': int(record['__REALTIME_TIMESTAMP']) / 1e6, 'boot_id': record.get('_BOOT_ID'),
-            }
+            stamp = int(record['__REALTIME_TIMESTAMP']) / 1e6
+            if end is None or stamp <= end:
+                yield 'kernel_journal', phase, {'timestamp': stamp, 'boot_id': record.get('_BOOT_ID')}
+
+
+def recover_kernel_sleep():
+    try:
+        with connect() as db:
+            start = db.execute("SELECT MAX(timestamp) FROM records WHERE source='kernel_journal' "
+                               "AND kind='resume'").fetchone()[0]
+            if start is None:
+                start = db.execute("SELECT MIN(timestamp) FROM records WHERE source='local'").fetchone()[0]
+        if start is not None:
+            # Include overlap for a pair crossing the archive boundary and late writes.
+            events = list(journal_sleep_events(start - 86400))
+            with connect(writable=True) as db:
+                append(db, events)
+    except (OSError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        print(f'Battery telemetry kernel journal: {exc}', file=sys.stderr)
+
+
+def journal_boundaries(start):
+    yield from journal_sleep_events(start)
     boots = subprocess.run(
         ['/usr/bin/journalctl', '--list-boots', '--no-pager', '-o', 'json'],
         text=True, capture_output=True, timeout=10, check=False,
@@ -552,6 +574,7 @@ def import_history():
 
 
 def backup():
+    recover_kernel_sleep()
     backups = BASE / 'backups'
     backups.mkdir(mode=0o2750, exist_ok=True)
     today = dt.datetime.now().date()

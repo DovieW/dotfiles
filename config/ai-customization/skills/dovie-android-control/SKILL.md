@@ -12,7 +12,17 @@ before phone work and after a network change. Use its exact `adb_serial` if it
 reports `transport: adb`. If the task only needs a file copied, use Termux SSH
 when the probe reports SSH is reachable, including when Shizuku is stopped.
 
-## Copy a file to Downloads
+## Stage an APK update
+
+On the Kubuntu desktop, run `~/repos/phone/scripts/stage-apk /path/to/signed.apk`
+when dropping off an APK for Dovie to install. It copies over Termux SSH into
+**Downloads → App Updates** and posts a tap-to-install notification if an
+earlier build of the same package is installed. Report the returned build
+numbers and notification status. Use `--dry-run` to check eligibility only.
+If Dovie asks you to install an APK directly, use a verified Android shell
+through ADB or running Shizuku and check the installed version afterward.
+
+## Copy other files to Downloads
 
 Use the enrolled SSH profile with
 `ssh -F ~/.config/homelab/android-remote/ssh_config -T galaxy-dictation`. The
@@ -21,9 +31,7 @@ With Termux shared-storage access, stream the file into a temporary file in
 `/storage/emulated/0/Download/`, compare its SHA-256 with the desktop copy, and
 rename it to the requested filename after it matches. Use a new filename for
 each build or verify an existing copy before replacing it. This works over
-cellular. Report the file as copied once verified. For a remote APK install,
-use a verified Android shell through ADB or a running Shizuku and verify the
-installed version separately.
+cellular. Report the file as copied once verified.
 
 ## Connect ADB manually when discovery cannot proceed
 

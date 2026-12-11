@@ -271,6 +271,40 @@ def unknown_ranges(start, end, ranges):
         yield cursor, end
 
 
+def overnight_exposure(start, end, zone, intervals, models):
+    """AC exposure and gaps from 22:00 to 06:00 local time."""
+    day = dt.datetime.fromtimestamp(start, zone).date() - dt.timedelta(days=1)
+    starts = [first for first, *_ in intervals]
+    ends = [last for _, last, *_ in intervals]
+    gaps = []
+    sampled = Counter({'on_ac_seconds': 0, 'on_battery_seconds': 0})
+    above = Counter({str(level): 0 for level in SOC_LEVELS})
+    elapsed = 0
+    while (night_start := wall_time(day, '22:00', zone)) < end:
+        day += dt.timedelta(days=1)
+        first = max(start, night_start)
+        last = min(end, wall_time(day, '06:00', zone))
+        if last <= first:
+            continue
+        elapsed += last - first
+        covered = []
+        for a, b, soc, ac in intervals[bisect_right(ends, first):bisect_left(starts, last)]:
+            low, high = max(a, first), min(b, last)
+            covered.append((low, high))
+            sampled['on_ac_seconds' if ac else 'on_battery_seconds'] += high - low
+            if ac:
+                for fraction, percent, _ in split_exposure(soc, None, (low-a)/(b-a), (high-a)/(b-a)):
+                    for level in SOC_LEVELS:
+                        if percent > level:
+                            above[str(level)] += fraction * (b-a)
+        gaps.extend(unknown_ranges(first, last, covered))
+    optional = [(sleep, model or gap_model(sleep, allow_single_plug_in=True)) for sleep, model in models]
+    return {'elapsed_seconds': elapsed, 'sample_supported': dict(sampled, above_on_ac_seconds=above),
+            'unsampled_seconds': sum(last - first for first, last in gaps),
+            'sleep_bounds_on_ac': gap_bounds(gaps, models, SOC_LEVELS, on_ac=True),
+            'sleep_bounds_on_ac_allowing_single_plug_in': gap_bounds(gaps, optional, SOC_LEVELS, on_ac=True)}
+
+
 def slope(points):
     if len(points) < 3:
         return None
@@ -470,6 +504,7 @@ def summarize(rows, start, end, group_by, zone):
             if row.get('full_wh') is not None or row.get('firmware_cycles') is not None:
                 observations[key].append(row)
     coverage = defaultdict(list)
+    ac_intervals = defaultdict(list)
     daily_energy = defaultdict(lambda: Counter())
     sleeps = list(sleep_pairs(rows, local))
     models = [(sleep, gap_model(sleep)) for sleep in sleeps]
@@ -481,8 +516,12 @@ def summarize(rows, start, end, group_by, zone):
             for key, a, b in groups_for(first, last, group_by, zone):
                 group = groups[key]
                 add_interval(group, left, right, a, b)
-                if pair(left, right, 'soc_pct'):
+                if (soc := pair(left, right, 'soc_pct')):
                     coverage[key].append((a, b))
+                    if (ac := left.get('ac_online')) is not None:
+                        span = right['timestamp'] - left['timestamp']
+                        ac_intervals[key].append((a, b, tuple(lerp(soc, (t-left['timestamp'])/span)
+                                                              for t in (a, b)), ac))
             if pair(left, right, 'design_wh') and pair(left, right, 'battery_power_w'):
                 for day, a, b in groups_for(first, last, 'daily', zone):
                     target = dt.datetime.fromisoformat(day).date()
@@ -510,9 +549,10 @@ def summarize(rows, start, end, group_by, zone):
         gaps = list(unknown_ranges(a, b, coverage[key]))
         group['soc_unknown_seconds'] = sum(last - first for first, last in gaps)
         group['soc_unknown_intervals'] = len(gaps)
-        bounds = gap_bounds(gaps, [(sleep, model) for sleep, model in models if a < sleep.end and b > sleep.start],
-                            SOC_LEVELS)
+        group_models = [(sleep, model) for sleep, model in models if a < sleep.end and b > sleep.start]
+        bounds = gap_bounds(gaps, group_models, SOC_LEVELS)
         group['soc_missing_interval_bounds'] = bounds
+        group['overnight'] = overnight_exposure(a, b, zone, sorted(ac_intervals[key]), group_models)
         group['suspend_reconstruction'] = [
             describe_sleep(sleep, model) for sleep, model in models if a <= sleep.start < b]
         group['conservation_episodes'] = [episode for episode in episodes if a <= episode['timestamp'] < b]
@@ -673,6 +713,7 @@ def optimization_report(rows, end, zone_name, zone, schema_version, baseline_bef
             'coverage': 'Sample-supported estimates use adjacent compatible observations. Sleep models add zero coverage.',
             'comparison': 'Compare full-period envelopes and sample-supported coverage. Overlapping envelopes or different contexts cannot establish a reduction.',
             'gap_bounds': 'Raw unknown time permits zero to the full gap. Conditional envelopes assume no hidden AC or mode changes and monotone stored energy. A verified mode change at resume is allowed. A single stable USB-C source uses its reported fixed-profile limit as an additional conditional ceiling.',
+            'overnight': 'Local 22:00–06:00. A same-boot kernel suspend and resume can corroborate hook timestamps when the awake clock exceeds 15 seconds. The single-plug-in bound assumes one AC connection during sleep, a battery that discharges before it and charges monotonically afterward, and a capacity denominator no lower than the smaller endpoint capacity. It bounds high charge exposure without estimating time on AC.',
             'full_charge': 'Requires SOC 100 with Full status, or Full level while no longer charging.',
             'deadlines': 'Observed full before the deadline is a success. A modeled gap cannot prove success. Wake timing and IRQ are correlations.',
             'adapter_identity': 'Source-limit class and optional PD vendor/product identifiers are fingerprints, not verified charger labels.',

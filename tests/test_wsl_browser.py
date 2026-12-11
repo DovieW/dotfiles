@@ -4,6 +4,7 @@ import contextlib
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -125,18 +126,18 @@ class WslBrowserTests(unittest.TestCase):
             self.execute("start", *first)
             self.execute("start", *second)
             cli.return_value = 'daemon is running. args=["--no-headless"]'
-            self.execute("open", *first, "https://example.com/")
+            self.execute("open", *first, "https://example.com/", "--background")
             ssh_mock.assert_not_called()
             cli.assert_called_with(unittest.mock.ANY, "new_page", "https://example.com/", "--background", capture=True)
             with self.assertRaisesRegex(browser.Error, "requires a localhost"):
                 self.execute("open", *first, "http://example.com:5173/", "--from", "dovw")
             url = "http://localhost:5173/app?view=demo#details"
-            self.execute("open", *first, url, "--from", "dovw")
+            self.execute("open", *first, url, "--from", "dovw", "--background")
             opened = cli.call_args.args[2]
             self.assertRegex(opened, r"^http://localhost:\d+/app\?view=demo#details$")
-            self.execute("open", *first, url, "--from", "dovw")
+            self.execute("open", *first, url, "--from", "dovw", "--background")
             self.assertEqual(cli.call_args.args[2], opened)
-            self.execute("open", *second, url, "--from", "dovw")
+            self.execute("open", *second, url, "--from", "dovw", "--background")
             self.assertEqual(len(masters), 2)
             self.assertIn("(active)", self.execute("status", *first))
             cli.return_value = "daemon is not running"
@@ -154,5 +155,46 @@ class WslBrowserTests(unittest.TestCase):
             with patch.object(browser, "forwarded_port", return_value=(29421, True)), \
                     patch.object(browser, "close_forward") as close:
                 with self.assertRaisesRegex(browser.Error, "Chrome could not open"):
-                    self.execute("open", *args, "http://localhost:5173/", "--from", "dovw")
+                    self.execute("open", *args, "http://localhost:5173/", "--from", "dovw", "--background")
                 self.assertTrue(close.call_args.args[0].name.endswith("-5173"))
+
+    def test_foreground_open_reuses_sole_blank_tab_but_preserves_existing_pages(self):
+        target = "https://example.com/"
+        blank = '{"pages":[{"url":"about:blank","id":7}]}'
+        with patch.object(browser, "devtools", side_effect=[
+            blank, '{"message":"Successfully navigated to https://example.com/."}',
+            '{"pages":[{"url":"https://example.org/","id":7}]}', None,
+            blank, '{"message":"Unable to navigate in the selected page."}',
+        ]) as cli:
+            browser.open_tab("session", target, False)
+            cli.assert_called_with(
+                "session", "navigate_page", "7", "--url", target, "--output-format=json", capture=True,
+            )
+            browser.open_tab("session", target, False)
+            cli.assert_called_with("session", "new_page", target, capture=True)
+            with self.assertRaisesRegex(browser.Error, "could not navigate"):
+                browser.open_tab("session", target, False)
+
+    def test_bookmarks_seed_a_fresh_private_profile_and_survive_session_cleanup(self):
+        env = self.create(self.home, "Repo browser", "Repo bookmarks")
+        other = self.create(self.home, "Other browser", "Other bookmarks")
+        url = "https://example.com/docs"
+        self.execute("bookmarks", "add", env, url, "--title", "Docs")
+        self.execute("bookmarks", "add", env, url, "--title", "Project docs")
+        removed = "https://example.com/old"
+        self.execute("bookmarks", "add", env, removed, "--title", "Old")
+        self.execute("bookmarks", "remove", env, removed)
+        with self.assertRaisesRegex(browser.Error, "stable HTTP"):
+            self.execute("bookmarks", "add", env, "https://example.com/?token=sample", "--title", "Unsafe")
+        self.assertEqual(self.execute("bookmarks", "list", other), "")
+        args = env, "--chat-id", "chat-first"
+        with patch.object(browser, "devtools", return_value="daemon is not running") as cli:
+            self.execute("start", *args)
+            launch = next(call.args for call in cli.call_args_list if call.args[1] == "start")
+            directory = Path(next(arg.split("=", 1)[1] for arg in launch if arg.startswith("--userDataDir=")))
+            bookmarks = json.loads((directory / "repo-browser/Bookmarks").read_text())
+            entries = bookmarks["roots"]["bookmark_bar"]["children"]
+            self.assertEqual([(entry["name"], entry["url"]) for entry in entries], [("Project docs", url)])
+            self.execute("stop", *args)
+            self.assertFalse(directory.exists())
+            self.assertEqual(self.execute("bookmarks", "list", env), f"Project docs\t{url}\n")
