@@ -137,6 +137,46 @@ class AccountingTest(unittest.TestCase):
         self.assertTrue(observed.verified_mode_change_at_resume)
         self.assertIsNotNone(analysis.gap_model(observed))
 
+    def test_kernel_transitions_corroborate_only_matching_hook_pair(self):
+        pre = sample(0, kind='suspend', boot_id='aa-bb')
+        post = sample(3600, kind='resume', boot_id='aa-bb', monotonic_s=24)
+        start = dict(timestamp=0.5, kind='suspend', source='kernel_journal', boot_id='aabb')
+        end = dict(timestamp=3599.5, kind='resume', source='kernel_journal', boot_id='aabb')
+        local = [pre, post]
+        sleep = next(analysis.sleep_pairs([pre, start, end, post], local))
+        self.assertEqual(sleep.timing_evidence, 'kernel_and_hook_clocks')
+        for invalid in ([start], [start, dict(end, boot_id='other')], [start, dict(end, timestamp=3500)]):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(list(analysis.sleep_pairs([pre, *invalid, post], local)), [])
+
+    def test_overnight_single_plug_in_bounds_charge_without_assuming_ac_duration(self):
+        start = dt.datetime(2026, 11, 25, 22, tzinfo=dt.UTC).timestamp()
+        end = start + 8 * 3600
+        common = dict(battery_model='test', full_wh=80, firmware_mode='Long_Life')
+        pre = sample(start, 40, kind='suspend', ac_online=False, battery_status='Discharging',
+                     battery_power_w=-12, stored_wh=32, **common)
+        post = sample(end, 79, kind='resume', monotonic_s=start+3, stored_wh=64.78,
+                      **(common | {'full_wh': 82}))
+        groups = report.summarize([pre, post], start, end, 'lifetime', dt.UTC)
+        night = groups['lifetime']['overnight']
+        self.assertEqual(night['elapsed_seconds'], 8 * 3600)
+        self.assertEqual(night['sample_supported']['on_ac_seconds'], 0)
+        self.assertEqual(night['sleep_bounds_on_ac']['unmodeled_gap_seconds'], 8 * 3600)
+        bounds = night['sleep_bounds_on_ac_allowing_single_plug_in']
+        self.assertEqual(bounds['modeled_gap_seconds_by_model'], {'single_plug_in': 8 * 3600})
+        self.assertEqual(bounds['conditional_above_threshold_seconds']['95'],
+                         {'lower_seconds': 0, 'upper_seconds': 0})
+        self.assertEqual(bounds['conditional_above_threshold_seconds']['80']['upper_seconds'], 8 * 3600)
+
+    def test_overnight_clips_sampled_ac_exposure_at_local_boundaries(self):
+        start = dt.datetime(2026, 11, 25, 21, 59, 30, tzinfo=dt.UTC).timestamp()
+        rows = [sample(start, 94), sample(start+60, 98)]
+        night = report.summarize(rows, start, start+60, 'lifetime', dt.UTC)['lifetime']['overnight']
+        self.assertEqual(night['elapsed_seconds'], 30)
+        self.assertEqual(night['sample_supported']['on_ac_seconds'], 30)
+        self.assertEqual(night['sample_supported']['above_on_ac_seconds']['95'], 30)
+        self.assertEqual(night['unsampled_seconds'], 0)
+
     def test_conservation_episode_censors_interval_after_gap(self):
         rows = [sample(0, 100, firmware_mode='Standard'),
                 sample(60, 100, firmware_mode='Long_Life', battery_power_w=0, genuinely_full=True),

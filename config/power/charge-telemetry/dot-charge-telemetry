@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -82,6 +83,17 @@ def statistics(groups):
         modeled = data['soc_missing_interval_bounds']['modeled_gap_seconds']
         if modeled:
             print(f"  {modeled/3600:.2f} h of unknown time has conditional exposure bounds in --json")
+        night = data['overnight']
+        if night['elapsed_seconds']:
+            sampled = night['sample_supported']
+            bounds = night['sleep_bounds_on_ac_allowing_single_plug_in']
+            high = bounds['conditional_above_threshold_seconds']['95']
+            measured_high = sampled['above_on_ac_seconds']['95']
+            print(f"  Overnight 22:00–06:00 · {sampled['on_ac_seconds']/3600:.2f} h sampled on AC · "
+                  f"{bounds['unmodeled_gap_seconds']/3600:.2f} h lacking conditional bounds")
+            print(f"  Overnight plugged in above 95% · {measured_high/3600:.2f} h sample-supported · "
+                  f"{high['lower_seconds']/3600:.2f}–{high['upper_seconds']/3600:.2f} h additional "
+                  "under sleep and single-plug-in assumptions")
         if mean is not None:
             print(f"  Average SOC during covered time {mean:.1f}%")
             exposure = '  '.join(f'>{k}% {v/3600:.2f} h' for k, v in data['soc_above_seconds'].items())
@@ -118,6 +130,23 @@ def verify_backup(path):
                 count, newest = db.execute('SELECT COUNT(*),MAX(timestamp) FROM records').fetchone()
     return {'integrity': 'ok', 'sha256': sha256, 'schema_version': version, 'records': count,
             'newest_record_utc': utc(newest) if newest is not None else None}
+
+
+def with_current_sleep_events(rows, end):
+    from battery_collect import journal_sleep_events
+
+    if not rows:
+        return rows
+    seen = {(row['timestamp'], row['source'], row['kind']) for row in rows}
+    latest = max((ts for ts, source, kind in seen if source == 'kernel_journal' and kind == 'resume'),
+                 default=rows[0]['timestamp'])
+    try:
+        extra = [dict(data, source=source, kind=kind)
+                 for source, kind, data in journal_sleep_events(max(rows[0]['timestamp'], latest - 86400), end)
+                 if (data['timestamp'], source, kind) not in seen]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return rows
+    return sorted(rows + extra, key=lambda row: (row['timestamp'], row['source'], row['kind']))
 
 
 def main():
@@ -157,7 +186,7 @@ def main():
             schema = db.execute('PRAGMA user_version').fetchone()[0]
             rows = records(db, 0, end)
         name, zone = local_zone()
-        result = optimization_report(rows, end, name, zone, schema, args.baseline_before)
+        result = optimization_report(with_current_sleep_events(rows, end), end, name, zone, schema, args.baseline_before)
         print(json.dumps(result, indent=2, allow_nan=False))
         return
 
@@ -195,7 +224,7 @@ def main():
         from battery_report import summarize
 
         name, zone = local_zone()
-        groups = summarize(rows, start, end, args.group, zone)
+        groups = summarize(with_current_sleep_events(rows, end), start, end, args.group, zone)
         if args.json:
             print(json.dumps({'timezone': name, 'groups': groups}, indent=2, allow_nan=False))
         else:

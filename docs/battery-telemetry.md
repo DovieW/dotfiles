@@ -92,7 +92,12 @@ time with both a known AC state and valid signed power.
 
 Each paired pre-suspend and post-resume record provides battery gauge endpoints,
 an observed net stored-energy change, and known AC and firmware context.
-The boot and monotonic clocks identify elapsed sleep. Recorded AC or policy
+The boot and monotonic clocks identify elapsed sleep. When they include more
+than 15 seconds awake, the report can still pair the readings if a unique
+same-boot kernel suspend and resume match both readings within two seconds.
+The trace reports which evidence was used. Startup and the existing daily
+backup archive retained kernel sleep markers in SQLite. Reports can also use
+newer markers from the local journal when readable. Recorded AC or policy
 changes, a changed gauge reference, conflicting power evidence, or missing
 endpoints prevent tighter bounds. A scheduled transition inside sleep is a
 plan. Evidence of a timer expiration and a verified firmware change is
@@ -117,6 +122,19 @@ missing data. Overlap, different power/workload context, or assumptions
 accepted for only one period can make the comparison inconclusive. There
 is currently insufficient full-charge curve data to infer overnight completion
 times from a historical average.
+
+The overnight section uses 22:00–06:00 local time. It reports sample-supported
+AC exposure, unsampled time and conditional bounds for time on AC above each
+charge threshold. The default model holds the recorded AC state fixed. A
+second bound allows one plug-in when the laptop went to sleep discharging on
+battery and woke on AC with compatible gauge and policy readings. Under that
+assumption the battery can discharge before it is plugged in and charge
+monotonically afterward. The largest endpoint energy, divided by the smaller
+endpoint full capacity, bounds the peak if capacity stayed at or above that
+smaller value. The report also allows for gauge rounding. This constrains
+high-charge exposure even when plug-in time and total time on AC are unknown.
+Periods with unexplained reversals, policy changes or multiple power events stay
+unmodeled. The recorder uses the laptop's existing sleep and wake behavior.
 
 ### Full charge, wake attempts, and conservation
 
