@@ -1,15 +1,27 @@
 #!/usr/bin/python3
-"""Power down idle IdeaPad Bluetooth adapters until the lid reopens."""
+"""Release Bluetooth audio on lid close and power down idle adapters."""
 
+from concurrent.futures import ThreadPoolExecutor
+import http.client
 import logging
 import os
 from pathlib import Path
 
 ADAPTER = "org.bluez.Adapter1"
 DEVICE = "org.bluez.Device1"
+TRANSPORT = "org.bluez.MediaTransport1"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 OBJECT_MANAGER = "org.freedesktop.DBus.ObjectManager"
 LID = Path("/proc/acpi/button/lid/LID0/state")
+# Remote playback, headset, LE Audio and hearing aid services.
+AUDIO_SERVICES = {
+    f"0000{short}-0000-1000-8000-00805f9b34fb"
+    for short in ("1108", "110b", "111e", "1131", "184e", "1854", "fdf0")
+}
+INPUT_SERVICES = {
+    "00001124-0000-1000-8000-00805f9b34fb",
+    "00001812-0000-1000-8000-00805f9b34fb",
+}
 
 
 def lid_closed():
@@ -53,12 +65,49 @@ def reconcile(closed, objects, state_dir, set_power):
             marker.unlink()
 
 
+def release_audio(objects, disconnect):
+    pending = {}
+    for path, interfaces in objects.items():
+        device = interfaces.get(DEVICE, {})
+        if not device.get("Connected"):
+            continue
+        uuids = {uuid.lower() for uuid in device.get("UUIDs", ())}
+        audio = uuids & AUDIO_SERVICES
+        if not audio:
+            continue
+        mixed = bool(uuids & INPUT_SERVICES or (device.get("Class", 0) & 0x1F00) == 0x0500)
+        profiles = sorted(audio) if mixed else []
+        if disconnect(path, profiles):
+            pending[path] = (device["Address"], mixed)
+    return pending
+
+
+def take_released_audio(objects, pending):
+    transports = {
+        transport.get("Device")
+        for interfaces in objects.values()
+        if (transport := interfaces.get(TRANSPORT))
+    }
+    released = []
+    for path, (address, mixed) in list(pending.items()):
+        if path in transports or (not mixed and objects.get(path, {}).get(DEVICE, {}).get("Connected")):
+            continue
+        released.append(address)
+        del pending[path]
+    return released
+
+
 def main():
     from gi.repository import Gio, GLib
+    from instant_connect_handoff import handoff_config, request_android_mods
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     state_dir = Path(os.environ["STATE_DIRECTORY"])
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    was_closed = lid_closed()
+    cycle = 0
+    pending = {}
+    phone_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="phone-handoff")
 
     def bluez(path, interface, method, args=None):
         return bus.call_sync("org.bluez", path, interface, method, args, None,
@@ -68,11 +117,60 @@ def main():
         args = GLib.Variant("(ssv)", (ADAPTER, "Powered", GLib.Variant("b", powered)))
         bluez(path, PROPERTIES, "Set", args)
 
-    def refresh(*_args):
+    def disconnect(path, profiles):
+        def release(method, args=None):
+            try:
+                bluez(path, DEVICE, method, args)
+                return True
+            except GLib.Error as exc:
+                error = Gio.DBusError.get_remote_error(exc)
+                if error == "org.bluez.Error.NotConnected":
+                    return True
+                logging.warning("Could not release Bluetooth audio: %s", error)
+                return False
+
+        if profiles:
+            results = [release("DisconnectProfile", GLib.Variant("(s)", (profile,))) for profile in profiles]
+            return all(results)
+        return release("Disconnect")
+
+    def connect_on_phone(close_cycle, addresses):
         try:
-            if lid_closed() or any(state_dir.iterdir()):
+            config = handoff_config().get("android_mods")
+            if config is None:
+                return
+        except (OSError, ValueError):
+            logging.warning("Could not read Android Mods handoff settings")
+            return
+        for address in addresses:
+            try:
+                if close_cycle != cycle or not lid_closed():
+                    return
+                state = request_android_mods(config, "connect", address)
+                logging.info("Android Mods Bluetooth result: %s", state)
+            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
+                logging.warning("Android Mods Bluetooth request failed (%s)", type(exc).__name__)
+
+    def refresh(*_args):
+        nonlocal was_closed, cycle
+        try:
+            closed = lid_closed()
+            if not closed and was_closed:
+                was_closed = False
+                cycle += 1
+                pending.clear()
+            if closed or any(state_dir.iterdir()):
                 objects, = bluez("/", OBJECT_MANAGER, "GetManagedObjects").unpack()
-                reconcile(lid_closed(), objects, state_dir, set_power)
+                if closed and not was_closed:
+                    was_closed = True
+                    pending.update(release_audio(objects, disconnect))
+                    if pending:
+                        objects, = bluez("/", OBJECT_MANAGER, "GetManagedObjects").unpack()
+                closed = lid_closed()
+                reconcile(closed, objects, state_dir, set_power)
+                if closed and (addresses := take_released_audio(objects, pending)):
+                    logging.info("Lid closed, released %d Bluetooth audio device(s)", len(addresses))
+                    phone_worker.submit(connect_on_phone, cycle, addresses)
         except GLib.Error as exc:
             if Gio.DBusError.get_remote_error(exc) not in (
                 "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner",
@@ -84,7 +182,7 @@ def main():
 
     def properties_changed(_bus, _sender, _path, _iface, _signal, args):
         _, changed, invalidated = args.unpack()
-        if any(key in changed or key in invalidated for key in ("LidIsClosed", "Powered", "PowerState")):
+        if any(key in changed or key in invalidated for key in ("LidIsClosed", "Powered", "PowerState", "Connected")):
             refresh()
 
     def interfaces_added(_bus, _sender, _path, _iface, _signal, args):
@@ -103,7 +201,9 @@ def main():
     subscribe("org.freedesktop.UPower", PROPERTIES, "PropertiesChanged",
               "/org/freedesktop/UPower", "org.freedesktop.UPower", properties_changed)
     subscribe("org.bluez", PROPERTIES, "PropertiesChanged", None, ADAPTER, properties_changed)
+    subscribe("org.bluez", PROPERTIES, "PropertiesChanged", None, DEVICE, properties_changed)
     subscribe("org.bluez", OBJECT_MANAGER, "InterfacesAdded", "/", None, interfaces_added)
+    subscribe("org.bluez", OBJECT_MANAGER, "InterfacesRemoved", "/", None, refresh)
     subscribe("org.bluez", DEVICE, "Disconnected", None, None, refresh)
     subscribe("org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
               "/org/freedesktop/login1", None, prepare_for_sleep)

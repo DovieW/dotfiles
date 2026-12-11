@@ -96,3 +96,22 @@ same value used in Tasker). Keep the file mode at 0600. After handoff fails,
 retries the selected device without making another request to the phone. This
 is useful if you manually disconnected the earbuds in the phone's Bluetooth
 settings and Tasker still reports a link.
+
+## Android Mods handoff
+
+Once the phone implementation is verified, add an `android_mods` object to the
+same private settings file. It has `host` (the phone's full Tailscale MagicDNS
+name), `port` (the Android Mods listener's dedicated port), and `token`. Until
+that object is configured, Instant Connect uses the existing Tasker settings
+and lid close just releases laptop audio. Keep the old settings and disable
+only the Tasker handoff profile after testing both handoff directions.
+
+The Android Mods listener accepts `POST /v1/bluetooth/release` from Instant
+Connect and `POST /v1/bluetooth/connect` after lid close. Both send a bearer
+token and JSON with an `address` field containing the uppercase Bluetooth MAC
+address. Restrict the listener to the private Tailscale connection. The mod
+looks up the device in the phone's paired list. Respond with HTTP 200 and
+`{"state":"disconnected"}` for a verified release, `{"state":"connected"}`
+for a verified connection, or `{"state":"not_paired"}` for an unknown device.
+Return a non-200 status if the operation cannot finish within the 12-second
+client timeout.

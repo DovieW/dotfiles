@@ -53,10 +53,14 @@ log out and back in or restart the `plasma-plasmashell.service` user unit.
 
 ## Closed-lid Bluetooth on the IdeaPad
 
-Closing the lid turns Bluetooth off when no Bluetooth device is connected.
-With a device connected, Bluetooth stays on and other devices can still connect.
-If the last device disconnects while the lid is closed, the watcher turns the
-radio off. Opening the lid restores only adapters the watcher turned off.
+Closing the lid releases connected Bluetooth audio devices and keeps Bluetooth
+keyboards and mice connected. If no devices remain, the watcher turns the radio
+off. Opening the lid restores only adapters the watcher turned off. Choose the
+device in Instant Connect to take it back from the phone.
+
+With [Android Mods handoff](instant-wifi-connect.md#android-mods-handoff)
+configured, the watcher asks the phone to connect each released audio device
+that is paired there. The laptop releases its audio even if the phone is offline.
 
 Apply with `bin/dot apply --profile kubuntu-laptop --tags lid-bluetooth`.
 Check activity with `journalctl --user -u dot-lid-bluetooth.service`.

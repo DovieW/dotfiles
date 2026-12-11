@@ -7,6 +7,8 @@ from unittest.mock import Mock, call
 
 policy = runpy.run_path(str(Path(__file__).parents[1] / "config/power/dot-lid-bluetooth"))
 ADAPTER, DEVICE = policy["ADAPTER"], policy["DEVICE"]
+A2DP = "0000110b-0000-1000-8000-00805f9b34fb"
+HID = "00001124-0000-1000-8000-00805f9b34fb"
 
 
 class LidBluetoothTests(unittest.TestCase):
@@ -81,3 +83,36 @@ class LidBluetoothTests(unittest.TestCase):
         self.radio["PowerState"] = "off"
         self.reconcile(False)
         self.set_power.assert_called_once_with(self.path, False)
+
+    def test_releases_multiple_audio_devices_without_disconnecting_input(self):
+        headset = {"Connected": True, "Address": "00:00:00:00:00:02", "UUIDs": [A2DP]}
+        speaker = {"Connected": True, "Address": "00:00:00:00:00:03", "UUIDs": [A2DP]}
+        mixed = {"Connected": True, "Address": "00:00:00:00:00:04", "UUIDs": [A2DP, HID]}
+        self.objects.update({
+            "headset": {DEVICE: headset},
+            "speaker": {DEVICE: speaker},
+            "mixed": {DEVICE: mixed},
+            "mouse": {DEVICE: {"Connected": True, "UUIDs": [HID]}},
+            "transport": {policy["TRANSPORT"]: {"Device": "mixed"}},
+        })
+        disconnect = Mock(return_value=True)
+        pending = policy["release_audio"](self.objects, disconnect)
+        self.assertEqual(disconnect.call_args_list, [call("headset", []), call("speaker", []), call("mixed", [A2DP])])
+        self.assertEqual(policy["take_released_audio"](self.objects, pending), [])
+        headset["Connected"] = False
+        speaker["Connected"] = False
+        self.objects.pop("transport")
+        self.assertEqual(
+            policy["take_released_audio"](self.objects, pending),
+            [headset["Address"], speaker["Address"], mixed["Address"]],
+        )
+        self.assertEqual(policy["take_released_audio"](self.objects, pending), [])
+        self.reconcile(True)
+        self.set_power.assert_not_called()
+
+    def test_failed_disconnect_does_not_request_phone_handoff(self):
+        self.objects["headset"] = {
+            DEVICE: {"Connected": True, "Address": "00:00:00:00:00:02", "UUIDs": [A2DP]},
+        }
+        pending = policy["release_audio"](self.objects, Mock(return_value=False))
+        self.assertEqual(policy["take_released_audio"](self.objects, pending), [])
