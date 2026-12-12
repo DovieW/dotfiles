@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 """Reconnect Wi-Fi after resume and accept a private home-network hint."""
 
-import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from ipaddress import IPv4Address, IPv4Network
 import json
 import logging
+import re
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -257,15 +258,34 @@ class JoinHome:
         return False
 
 
+def phone_peer(name, status):
+    normalized = name.rstrip(".").lower()
+    if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*\.){2,}ts\.net", normalized):
+        raise ValueError("Home Wi-Fi requires a full phone MagicDNS name")
+    for peer in status.get("Peer", {}).values():
+        if peer.get("DNSName", "").rstrip(".").lower() != normalized:
+            continue
+        addresses = [IPv4Address(ip) for ip in peer.get("TailscaleIPs", []) if ":" not in ip]
+        if len(addresses) == 1 and addresses[0] in TAILSCALE_IPS:
+            return addresses[0]
+    raise ValueError("Configured phone was not found in the tailnet")
+
+
 class HomeHintServer(HTTPServer):
-    def __init__(self, address, token, notify):
-        self.authorization = b"Bearer " + token
+    interface = "tailscale0"
+
+    def __init__(self, address, peer, notify):
+        self.peer = peer
         self.notify = notify
         self.next_hint = 0.0
         super().__init__(address, HomeHintHandler)
 
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.interface.encode() + b"\0")
+        super().server_bind()
+
     def verify_request(self, request, client_address):
-        return IPv4Address(client_address[0]) in TAILSCALE_IPS
+        return IPv4Address(client_address[0]) == self.peer
 
     def get_request(self):
         request, address = super().get_request()
@@ -275,11 +295,8 @@ class HomeHintServer(HTTPServer):
 
 class HomeHintHandler(BaseHTTPRequestHandler):
     def do_POST(self):
-        authorization = self.headers.get("Authorization", "").encode("latin-1")
         if self.path != "/v1/wifi/home":
             status = 404
-        elif not hmac.compare_digest(authorization, self.server.authorization):
-            status = 401
         elif self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
             status = 400
         else:
@@ -373,11 +390,13 @@ def main(config):
         def start_receiver():
             nonlocal server
             try:
-                token = config_path.with_name("dot-wifi-home.token").read_bytes().strip()
-                address = subprocess.check_output(["tailscale", "ip", "-4"], text=True, timeout=3).strip()
-                if len(token) < 32 or IPv4Address(address) not in TAILSCALE_IPS:
-                    raise ValueError("Missing private receiver configuration")
-                server = HomeHintServer((address, settings["home_handoff"]["port"]), token,
+                phone_name = config_path.with_name("dot-wifi-home-peer").read_text().strip()
+                tailnet = json.loads(subprocess.check_output(["tailscale", "status", "--json"], timeout=3))
+                peer = phone_peer(phone_name, tailnet)
+                address = next((ip for ip in tailnet["Self"]["TailscaleIPs"] if ":" not in ip), "")
+                if IPv4Address(address) not in TAILSCALE_IPS:
+                    raise ValueError("Laptop has no tailnet IPv4 address")
+                server = HomeHintServer((address, settings["home_handoff"]["port"]), peer,
                                         lambda: GLib.idle_add(home_hint))
                 Thread(target=server.serve_forever, daemon=True, name="home-wifi-receiver").start()
             except (OSError, ValueError, subprocess.SubprocessError):
