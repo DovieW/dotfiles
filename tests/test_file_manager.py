@@ -59,6 +59,53 @@ class FileManagerTests(unittest.TestCase):
                 else:
                     screenshot_sync.assert_not_called()
 
+    def test_screenshot_reload_waits_for_a_live_callback_and_keeps_current_bindings(self):
+        reload_script = runpy.run_path(str(ROOT / "bin/dotfiles"))["reload_screenshot_script"]
+        old = "dot-screenshots-012345abcdef-abc123"
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "kwin-dot-screenshots-runtime"
+            state.write_text(old + "\n")
+            calls = []
+
+            def run(command, **kwargs):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, "true\n", "")
+
+            sync = mock.Mock()
+            probe = mock.Mock(side_effect=[False, True])
+            with mock.patch.dict(reload_script.__globals__, {
+                "STATE_DIR": Path(folder), "run": run,
+                "sync_managed_screenshot_shortcuts": sync,
+                "managed_screenshot_callback_ok": probe,
+            }), mock.patch("time.sleep"):
+                reload_script()
+            self.assertEqual([c[-1] for c in calls if c[-2].endswith(".unloadScript")],
+                             [old, "dot-screenshots"])
+            self.assertEqual([c[-1] for c in calls if c[-3].endswith(".unregister")],
+                             ["dot-flameshot-capture", "dot-flameshot-region-pin"])
+            self.assertEqual(sum(c[-1].endswith(".start") for c in calls), 2)
+            sync.assert_called_once_with()
+            self.assertEqual(state.read_text(), "dot-screenshots\n")
+
+    def test_dead_screenshot_script_does_not_report_success_or_unload_other_plugins(self):
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
+        reload_script = module["reload_screenshot_script"]
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "kwin-dot-screenshots-runtime"
+            state.write_text("other-plugin\n")
+            run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "true\n", ""))
+            sync = mock.Mock()
+            with mock.patch.dict(reload_script.__globals__, {
+                "STATE_DIR": Path(folder), "run": run,
+                "sync_managed_screenshot_shortcuts": sync,
+                "managed_screenshot_callback_ok": lambda: False,
+            }), mock.patch("time.sleep"):
+                with self.assertRaisesRegex(module["DotError"], "activate"):
+                    reload_script()
+            self.assertFalse(any("other-plugin" in c.args[0] for c in run.call_args_list))
+            sync.assert_not_called()
+            self.assertEqual(state.read_text(), "other-plugin\n")
+
     def test_first_full_apply_installs_and_runs_dolphin_before_activating_its_shortcut(self):
         module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         apply = module["apply_direct"]
@@ -75,6 +122,8 @@ class FileManagerTests(unittest.TestCase):
                 if "org.kde.kwin.Scripting.loadScript" in command:
                     loaded.add(command[-1])
                     output = "17\n"
+                elif "org.kde.kwin.Scripting.start" in command:
+                    loaded.add("dot-screenshots")
                 elif "org.kde.kwin.Scripting.unloadScript" in command:
                     loaded.discard(command[-1])
                 elif "org.kde.kwin.Scripting.isScriptLoaded" in command:

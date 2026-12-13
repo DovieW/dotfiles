@@ -2179,6 +2179,47 @@ def sync_managed_screenshot_shortcuts() -> None:
     activate_kglobal_shortcuts(desired, label="screenshot shortcut")
 
 
+def reload_screenshot_script() -> None:
+    """Reload the enabled KWin package without dropping custom or secondary keys."""
+    name = "dot-screenshots"
+    state = STATE_DIR / "kwin-dot-screenshots-runtime"
+    previous = state.read_text(encoding="utf-8").strip() if state.is_file() else ""
+
+    def scripting(method: str, *args: str, check: bool = True) -> str:
+        return run(
+            ["qdbus6", "org.kde.KWin", "/Scripting",
+             f"org.kde.kwin.Scripting.{method}", *args],
+            capture=True, check=check,
+        ).stdout.strip()
+
+    # Earlier versions ran a separately named copy. Never unload an unrelated
+    # script on the strength of a stale or malformed state file.
+    if re.fullmatch(r"dot-screenshots-[0-9a-f]{12}-[0-9a-f]+", previous):
+        scripting("unloadScript", previous, check=False)
+    scripting("unloadScript", name, check=False)
+    for retired in ("dot-flameshot-capture", "dot-flameshot-region-pin"):
+        run(
+            ["qdbus6", "org.kde.kglobalaccel", "/kglobalaccel",
+             "org.kde.KGlobalAccel.unregister", "kwin", retired],
+            check=False, capture=True,
+        )
+
+    # Manual Script.run can return success with dead shortcuts. KWin owns the
+    # package lifetime and registers actions asynchronously on Scripting.start.
+    for _ in range(3):
+        scripting("start")
+        if scripting("isScriptLoaded", name) == "true" and managed_screenshot_callback_ok():
+            sync_managed_screenshot_shortcuts()
+            state.parent.mkdir(parents=True, exist_ok=True)
+            state.write_text(name + "\n", encoding="utf-8")
+            return
+        time.sleep(0.1)
+    raise DotError(
+        "KWin could not activate the screenshot shortcuts. Log out and back in "
+        "after saving your work, then run dotfiles doctor."
+    )
+
+
 def managed_screenshot_callback_ok() -> bool:
     """Prove the registered KWin action still has a live callback."""
     if not command_exists("qdbus6") or not command_exists("systemctl"):
@@ -3001,105 +3042,7 @@ def apply_direct(
                 ]
             )
         if command_exists("qdbus6"):
-            script_name = "dot-screenshots"
-            script_path = (
-                Path.home()
-                / ".local/share/kwin/scripts/dot-screenshots/contents/code/main.js"
-            )
-            runtime_state = STATE_DIR / "kwin-dot-screenshots-runtime"
-            previous_runtime = (
-                runtime_state.read_text(encoding="utf-8").strip()
-                if runtime_state.exists()
-                else ""
-            )
-            runtime_name = (
-                f"{script_name}-"
-                f"{hashlib.sha256(script_path.read_bytes()).hexdigest()[:12]}-"
-                f"{time.time_ns():x}"
-            )
-            for loaded_name in dict.fromkeys(
-                name for name in (script_name, previous_runtime, runtime_name) if name
-            ):
-                run(
-                    [
-                        "qdbus6",
-                        "org.kde.KWin",
-                        "/Scripting",
-                        "org.kde.kwin.Scripting.unloadScript",
-                        loaded_name,
-                    ],
-                    check=False,
-                    capture=True,
-                )
-            for action_name in (
-                "dot-flameshot-capture",
-                "dot-flameshot-region-pin",
-                "dot-flameshot-region-clipboard",
-                "dot-flameshot-full-clipboard",
-                "dot-active-window-clipboard",
-                "dot-flameshot-region-editor",
-                "dot-screenshots-probe",
-            ):
-                run(
-                    [
-                        "qdbus6",
-                        "org.kde.kglobalaccel",
-                        "/kglobalaccel",
-                        "org.kde.KGlobalAccel.unregister",
-                        "kwin",
-                        action_name,
-                    ],
-                    check=False,
-                    capture=True,
-                )
-            script_id = run(
-                [
-                    "qdbus6",
-                    "org.kde.KWin",
-                    "/Scripting",
-                    "org.kde.kwin.Scripting.loadScript",
-                    str(script_path),
-                    runtime_name,
-                ],
-                capture=True,
-            ).stdout.strip()
-            try:
-                run(
-                    [
-                        "qdbus6",
-                        "org.kde.KWin",
-                        f"/Scripting/Script{script_id}",
-                        "org.kde.kwin.Script.run",
-                    ]
-                )
-                run(
-                    [
-                        "qdbus6",
-                        "org.kde.KWin",
-                        f"/Scripting/Script{script_id}",
-                        "org.freedesktop.DBus.Peer.Ping",
-                    ]
-                )
-                sync_managed_screenshot_shortcuts()
-                if not managed_screenshot_callback_ok():
-                    raise DotError(
-                        "KWin registered screenshot action names without live callbacks."
-                    )
-            except Exception:
-                run(
-                    [
-                        "qdbus6",
-                        "org.kde.KWin",
-                        "/Scripting",
-                        "org.kde.kwin.Scripting.unloadScript",
-                        runtime_name,
-                    ],
-                    check=False,
-                    capture=True,
-                )
-                raise
-            runtime_state.parent.mkdir(parents=True, exist_ok=True)
-            runtime_state.write_text(runtime_name + "\n", encoding="utf-8")
+            reload_screenshot_script()
     if (
         (features.get("copyq") and selected("clipboard", "safe-keystroke-paste"))
         or (features.get("emoji_picker") and selected("emoji", "clipboard"))
