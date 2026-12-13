@@ -24,6 +24,24 @@ selected copy again after activation. Use `--migrate-browser` only to migrate
 an already registered native host. Choose `--wsl-companion` for a CLI-only
 installation in a supported WSL environment. Keep work devices off personal Git.
 
+### Image Actions on KDE
+
+Use `dotfiles mods install --enable-palette` in the intended KDE session
+to keep Image Actions ready after login. To check the shortcut and register
+it when available, use the selected release's Python runtime.
+
+```bash
+release="$HOME/.local/lib/desktop-mods/current"
+"$release/runtime/bin/python3" -I -B -X utf8 "$release/register-kde.py" --check
+"$release/runtime/bin/python3" -I -B -X utf8 "$release/register-kde.py"
+```
+
+The default is `Meta+Alt+I`. The registration tool preserves other bindings.
+Keep `Meta+Shift+I` for pasting an image path and `Meta+Shift+T` or `Meta+Shift+L`
+for extracting text or asking about a screen region.
+
+### Offline installation
+
 On an offline machine, transfer the release archive and confirm its three pins
 through a separate trusted channel. Use the version without its tag prefix,
 the full Git commit and the SHA-256 digest of the archive.

@@ -123,6 +123,33 @@ class ReleaseTests(unittest.TestCase):
             else:
                 self.assertEqual(self.api["download"](directory, assets).read_bytes(), archive)
 
+    def test_palette_starts_only_with_explicit_desktop_activation(self):
+        args = argparse.Namespace(
+            action="install", archive=None, version=None, revision=None, sha256=None,
+            wsl_companion=False, migrate_browser=True, enable_palette=True, dry_run=True,
+        )
+        package = self.path / "package"
+        invoke = mock.Mock(return_value={"verified": True, "selected": True, "revision": self.commit})
+        self.patch_api(published=lambda: ("1.0.0", self.commit, []), download=lambda *_: None,
+                       package=lambda *_: package, invoke=invoke, audit=lambda: {})
+        with mock.patch("os.geteuid", return_value=1000), mock.patch("platform.machine", return_value="x86_64"):
+            self.api["run"](args)
+            invoke.assert_not_called()
+            args.dry_run = False
+            self.api["run"](args)
+            invoke.assert_any_call(package, "--migrate-browser", "--enable-palette")
+            invoke.reset_mock()
+            args.enable_palette = False
+            args.migrate_browser = False
+            self.api["run"](args)
+            self.assertEqual(invoke.call_args_list, [
+                mock.call(package, "--verify"), mock.call(package), mock.call(self.current, "--check"),
+            ])
+        for flags in (["check"], ["install", "--wsl-companion"]):
+            result = subprocess.run([RELEASE, *flags, "--enable-palette"], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"requires a desktop installation", result.stderr)
+
     def test_paused_service_check_cannot_restart_or_fetch(self):
         self.current.mkdir()
         (self.current / "release.json").write_text('{"version":"1.2.3"}')

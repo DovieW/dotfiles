@@ -162,6 +162,8 @@ def run(args):
             flags.append("--wsl-companion")
         elif args.migrate_browser:
             flags.append("--migrate-browser")
+        if args.enable_palette:
+            flags.append("--enable-palette")
         result = invoke(release, *flags)
         verified = invoke(SELECTED, "--check")
         require(verified.get("selected") and verified.get("verified") and verified["revision"] == commit,
@@ -181,7 +183,10 @@ def main():
     parser.add_argument("--dry-run", "--check", action="store_true")
     parser.add_argument("--migrate-browser", action="store_true", help="migrate an existing browser registration")
     parser.add_argument("--wsl-companion", action="store_true", help="omit desktop and user service integration")
+    parser.add_argument("--enable-palette", action="store_true", help="start Image Actions and keep it ready at login")
     args = parser.parse_args()
+    if args.enable_palette and (args.wsl_companion or args.action not in ("install", "update", "repair")):
+        parser.error("--enable-palette requires a desktop installation, repair or update")
     try:
         print(json.dumps(run(args)))
         return 0

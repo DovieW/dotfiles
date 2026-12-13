@@ -4578,7 +4578,13 @@ else:
         )
         self.assertIn("dot-flameshot-region-editor=Meta+Ctrl+Shift+S", shortcuts)
         self.assertIn("dot-luna-ocr-region=Meta+Shift+T", shortcuts)
-        self.assertIn("dot-luna-assist-region=Meta+Shift+L", shortcuts)
+        for item, chord, title in (
+            ("dot-luna-ocr-region", "T", "Copy Text from Screen Region"),
+            ("dot-luna-assist-region", "L", "Ask AI about Screen Region"),
+        ):
+            self.assertIn(f"{item}=Meta+Shift+{chord},none,{title}", shortcuts)
+            self.assertIn(f'"{title}"', cli)
+            self.assertIn(f'"{title}"', script)
         self.assertIn("ActiveWindowScreenShot=\n", shortcuts)
         self.assertIn("FullScreenScreenShot=\n", shortcuts)
         self.assertIn("RectangularRegionScreenShot=\n", shortcuts)

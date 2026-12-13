@@ -2129,7 +2129,7 @@ def sync_managed_screenshot_shortcuts() -> None:
         "kwin",
         "dot-luna-assist-region",
         "KWin",
-        "Ask Luna about Screen Region",
+        "Ask AI about Screen Region",
     )
     callback_probe = (
         "kwin",
