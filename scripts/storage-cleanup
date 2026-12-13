@@ -63,10 +63,10 @@ def main():
         print(f"Removing Cargo build output {path}", flush=True)
         success = run(["rm", "-r", "--one-file-system", "--", str(path)]) and success
 
-    npm = shutil.which("npm")
-    npm_cache = home / ".npm"
-    if npm and npm_cache.is_dir() and npm_cache.resolve() == npm_cache and under_pressure(npm_cache):
-        success = run([npm, "--cache", str(npm_cache), "cache", "clean", "--force"]) and success
+    npm_cache = home / ".npm/_cacache"
+    if npm_cache.is_dir() and npm_cache.resolve() == npm_cache and under_pressure(npm_cache):
+        print(f"Removing npm package cache {npm_cache}", flush=True)
+        success = run(["rm", "-r", "--one-file-system", "--", str(npm_cache)]) and success
 
     if docker_cmd and local_socket.is_socket() and docker_root.exists() and under_pressure(docker_root):
         info = subprocess.run(docker_cmd + ["info", "--format", "{{.DockerRootDir}}"],
