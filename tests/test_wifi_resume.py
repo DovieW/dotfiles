@@ -65,25 +65,25 @@ class HomeWifiTest(unittest.TestCase):
         self.assertFalse(self.handoff.tick())
         self.network.activate_ap.assert_not_called()
 
-    def test_receiver_delivers_only_authenticated_home_hints(self):
+    def test_receiver_only_accepts_the_configured_peer(self):
         class LoopbackServer(MODULE.HomeHintServer):
-            def verify_request(self, _request, _client_address):
-                return True
+            interface = "lo"
 
         notify = Mock()
-        with LoopbackServer(("127.0.0.1", 0), b"test-token", notify) as server:
+        with LoopbackServer(("127.0.0.1", 0), MODULE.IPv4Address("127.0.0.1"), notify) as server:
+            self.assertFalse(server.verify_request(None, ("127.0.0.2", 1)))
             thread = Thread(target=server.serve_forever)
             thread.start()
             try:
-                for path, auth, status in [
-                    ("/v1/wifi/home", "Bearer wrong", 401),
-                    ("/v1/wifi/other", "Bearer test-token", 404),
-                    ("/v1/wifi/home", "Bearer test-token", 202),
-                    ("/v1/wifi/home", "Bearer test-token", 202),
+                for path, body, status in [
+                    ("/v1/wifi/other", b"", 404),
+                    ("/v1/wifi/home", b"x", 400),
+                    ("/v1/wifi/home", b"", 202),
+                    ("/v1/wifi/home", b"", 202),
                 ]:
                     connection = HTTPConnection(*server.server_address, timeout=2)
                     try:
-                        connection.request("POST", path, headers={"Authorization": auth})
+                        connection.request("POST", path, body=body)
                         with connection.getresponse() as response:
                             self.assertEqual(response.status, status)
                     finally:
@@ -92,6 +92,15 @@ class HomeWifiTest(unittest.TestCase):
                 server.shutdown()
                 thread.join()
         notify.assert_called_once()
+
+    def test_peer_uses_tailscale_status_and_full_dns_name(self):
+        status = {"Peer": {"fixture": {"DNSName": "phone.example.ts.net.",
+                                       "TailscaleIPs": ["100.64.0.10", "fd7a:115c:a1e0::10"]}}}
+        self.assertEqual(MODULE.phone_peer("phone.example.ts.net", status), MODULE.IPv4Address("100.64.0.10"))
+        with self.assertRaises(ValueError):
+            MODULE.phone_peer("phone", status)
+        with self.assertRaises(ValueError):
+            MODULE.phone_peer("another.example.ts.net", status)
 
 
 class WifiResumeTest(unittest.TestCase):

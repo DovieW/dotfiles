@@ -36,10 +36,11 @@ diagnostic steps and the reason the extra-button device is reattached.
 
 Android Mods can send a home arrival hint to the IdeaPad after joining home
 Wi-Fi. The receiver listens only on the laptop's Tailscale IPv4 address, using
-port 8744, and accepts an empty `POST /v1/wifi/home` with a bearer token.
-Configure the phone with the laptop's full Tailscale MagicDNS name and the
-private token from `~/.config/dot-wifi-home.token`. HTTP 202 acknowledges the
-hint. The laptop may still decide to leave the connection alone.
+port 8744, and accepts an empty `POST /v1/wifi/home` from the Galaxy through
+the Tailscale interface. Put the phone's full MagicDNS name in
+`~/.config/dot-wifi-home-peer` on the laptop and restart the receiver. Android
+Mods uses the laptop's full MagicDNS name. HTTP 202 acknowledges the hint.
+The laptop may still decide to leave the connection alone.
 
 The watcher only switches to Tangerine from `green` or the saved S25 Ultra
 hotspot profile, and only when the laptop has seen a matching access point
