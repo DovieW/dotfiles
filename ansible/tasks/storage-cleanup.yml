@@ -1,0 +1,30 @@
+---
+- name: Create storage cleanup installation directories
+  ansible.builtin.file:
+    path: "{{ ansible_facts.user_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [.local/bin, .config/systemd/user]
+
+- name: Install storage cleanup command
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/scripts/storage-cleanup"
+    dest: "{{ ansible_facts.user_dir }}/.local/bin/dot-storage-cleanup"
+    mode: "0755"
+
+- name: Install storage cleanup user units
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/systemd/user/{{ item }}"
+    dest: "{{ ansible_facts.user_dir }}/.config/systemd/user/{{ item }}"
+    mode: "0644"
+  loop: [dot-storage-cleanup.service, dot-storage-cleanup.timer]
+  register: dot_storage_cleanup_units
+
+- name: Enable storage cleanup timer
+  ansible.builtin.systemd_service:
+    name: dot-storage-cleanup.timer
+    scope: user
+    daemon_reload: "{{ dot_storage_cleanup_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if dot_storage_cleanup_units.changed else 'started' }}"
+  when: not ansible_check_mode

@@ -1,0 +1,6 @@
+[Unit]
+Description=Reclaim disposable data when disk space is exhausted
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dot-storage-cleanup

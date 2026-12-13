@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+"""Reclaim disposable data on filesystems under storage pressure."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+THRESHOLD = 99
+CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def under_pressure(path):
+    stats = os.statvfs(path)
+    used = stats.f_blocks - stats.f_bfree
+    usable = used + stats.f_bavail
+    return (
+        stats.f_bavail == 0
+        or (stats.f_files > 0 and stats.f_favail == 0)
+        or (usable > 0 and used * 100 > (THRESHOLD - 1) * usable)
+    )
+
+
+def run(args):
+    return subprocess.run(args, check=False).returncode == 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Report pressure without deleting anything")
+    options = parser.parse_args()
+    home = Path.home().resolve()
+    docker = shutil.which("docker")
+    docker_root = Path("/var/lib/docker")
+    local_socket = Path("/var/run/docker.sock")
+    docker_cmd = [docker, "--host", f"unix://{local_socket}"] if docker else []
+
+    for path in (home, docker_root):
+        if path.exists():
+            status = "under pressure" if under_pressure(path) else "below threshold"
+            print(f"{path}: {status}", flush=True)
+    if options.check:
+        return 0
+
+    success = True
+    for name in ("target-ci", "target"):
+        path = home / "repos/kolboo/app/src-tauri" / name
+        if not path.is_dir() or path.resolve() != path or not under_pressure(path):
+            continue
+        tag = path / "CACHEDIR.TAG"
+        if not tag.is_file() or tag.is_symlink():
+            continue
+        with tag.open("rb") as file:
+            if file.read(len(CACHE_SIGNATURE)) != CACHE_SIGNATURE:
+                continue
+        building = subprocess.run(["pgrep", "-x", "cargo|rustc|rustdoc"], check=False,
+                                  stdout=subprocess.DEVNULL)
+        if building.returncode != 1:
+            print(f"Skipping {path}: Cargo activity check found a build or failed.", flush=True)
+            continue
+        print(f"Removing Cargo build output {path}", flush=True)
+        success = run(["rm", "-r", "--one-file-system", "--", str(path)]) and success
+
+    npm = shutil.which("npm")
+    npm_cache = home / ".npm"
+    if npm and npm_cache.is_dir() and npm_cache.resolve() == npm_cache and under_pressure(npm_cache):
+        success = run([npm, "--cache", str(npm_cache), "cache", "clean", "--force"]) and success
+
+    if docker_cmd and local_socket.is_socket() and docker_root.exists() and under_pressure(docker_root):
+        info = subprocess.run(docker_cmd + ["info", "--format", "{{.DockerRootDir}}"],
+                              capture_output=True, text=True, check=False)
+        if info.returncode != 0:
+            print(info.stderr.strip(), file=sys.stderr)
+            success = False
+        elif info.stdout.strip() == str(docker_root):
+            success = run(docker_cmd + ["image", "prune", "-af", "--filter", "until=168h"]) and success
+            if under_pressure(docker_root):
+                success = run(docker_cmd + ["builder", "prune", "--builder", "default",
+                                            "-af", "--filter", "until=168h"]) and success
+
+    return 0 if success else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
