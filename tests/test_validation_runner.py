@@ -60,7 +60,9 @@ class ValidationRunnerTests(unittest.TestCase):
             '{bang=true, nargs="*"})\n'
         )
         smoke = config / "tests/smoke.lua"
-        for source, status in (('print("fixture smoke passed")', 0),
+        # Neovim versions route :messages differently in headless mode.
+        # An explicit stream marker still proves that our tracked fixture ran.
+        for source, status in (('io.stderr:write("fixture smoke passed")', 0),
                                ('error("synthetic smoke assertion")', 1)):
             with self.subTest(status=status):
                 smoke.write_text(source)

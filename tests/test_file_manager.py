@@ -66,6 +66,7 @@ class FileManagerTests(unittest.TestCase):
             home = Path(directory)
             script = home / ".local/share/kwin/scripts/dot-dolphin/contents/code/main.js"
             loaded = set()
+            video = mock.Mock(return_value=0)
             activations = []
 
             def run(command, **kwargs):
@@ -108,6 +109,8 @@ class FileManagerTests(unittest.TestCase):
                     "command_exists": lambda command: command in {"qdbus6", "gdbus", "systemctl", "kwriteconfig6"},
                     "check_kde_apply_conflicts": mock.Mock(),
                     "record_kde_baseline": mock.Mock(),
+                    # Exercise full dispatch without installing a video plugin on the test host.
+                    "configure_mpv": video,
                     "configure_desktop_wallet_check": mock.Mock(return_value=0),
                     "provision_lockscreen_assets": mock.Mock(return_value=0),
                     "configure_dolphin_default": mock.Mock(return_value=0),
@@ -121,6 +124,7 @@ class FileManagerTests(unittest.TestCase):
             ):
                 self.assertFalse(script.exists())
                 apply("kubuntu-laptop")
+            video.assert_called_once_with(check=False)
             self.assertIn("dolphin", activations)
             self.assertNotEqual(activations[0], "dolphin")
 
