@@ -1173,6 +1173,33 @@ class DotCliTests(unittest.TestCase):
                 "suspend", "system resumed while lid remained closed"
             )
 
+    def test_sleep_safety_power_button_wake_restarts_closed_lid_budget(self):
+        module = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))
+        controller = module["SafetyController"]({
+            "closed_lid_awake_timeout_sec": 18000,
+            "suspend_hibernate_delay_sec": 54000,
+        })
+        counter = Path("power-button/event_count")
+        ok = subprocess.CompletedProcess([], 0, "", "")
+        systemctl = mock.Mock(return_value=ok)
+        arm = mock.Mock(return_value=ok)
+        with mock.patch.dict(controller.refresh_lid.__globals__, {
+            "lid_is_closed": lambda: True,
+            "power_button_events": mock.Mock(side_effect=[{counter: 7}, {counter: 8}]),
+            "systemctl": systemctl,
+            "arm_closed_lid_timer": arm,
+            "arm_hibernate_timer": mock.Mock(return_value=ok),
+        }), mock.patch.object(controller, "start_action") as action:
+            controller.closed_since = 10
+            controller.prepare_for_sleep(True)
+            controller.prepare_for_sleep(False)
+            action.assert_not_called()
+            self.assertGreater(controller.closed_since, 10)
+            arm.assert_called_once_with(18000)
+            systemctl.assert_any_call("stop", "dot-closed-lid-suspend.timer")
+            controller.prepare_for_sleep(False)
+            action.assert_called_once_with("suspend", "system resumed while lid remained closed")
+
     def test_sleep_safety_hibernate_failure_returns_to_suspend(self):
         module = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))
         calls = []

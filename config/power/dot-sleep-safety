@@ -15,6 +15,7 @@ POLICY_PATH = Path("/etc/dotfiles/sleep-safety.json")
 LID_GLOB = "/proc/acpi/button/lid/*/state"
 HIBERNATE_TIMER = "dot-sleep-hibernate.timer"
 CLOSED_LID_TIMER = "dot-closed-lid-suspend.timer"
+POWER_BUTTON_DEVICES = ("PNP0C0C:*", "LNXPWRBN:*")
 
 
 def load_policy(path: Path = POLICY_PATH) -> dict[str, object]:
@@ -47,6 +48,20 @@ def lid_is_closed() -> bool:
     if state.endswith("open"):
         return False
     raise RuntimeError(f"unrecognized lid state: {state}")
+
+
+def power_button_events() -> dict[Path, int]:
+    # Use ACPI power-button wakeup sources. KEY_WAKEUP can be synthesized by
+    # the input driver on unrelated resumes, and the ACPI IRQ is shared.
+    platform = Path("/sys/devices/platform")
+    events = {}
+    for device in POWER_BUTTON_DEVICES:
+        for path in platform.glob(f"{device}/wakeup/wakeup*/event_count"):
+            try:
+                events[path] = int(path.read_text(encoding="ascii"))
+            except (OSError, ValueError):
+                continue
+    return events
 
 
 def systemctl(*arguments: str, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -113,11 +128,15 @@ class SafetyController:
         self.policy = policy
         self.closed_since: float | None = None
         self.sleeping = False
+        self.button_events_before_sleep: dict[Path, int] = {}
         self.action_in_progress = False
         self.lock = threading.Lock()
 
-    def refresh_lid(self) -> bool:
+    def refresh_lid(self, *, restart_timeout: bool = False) -> bool:
         closed = lid_is_closed()
+        if closed and restart_timeout:
+            systemctl("stop", CLOSED_LID_TIMER)
+            self.closed_since = None
         if closed and self.closed_since is None:
             self.closed_since = time.monotonic()
             timeout = int(self.policy["closed_lid_awake_timeout_sec"])
@@ -174,6 +193,7 @@ class SafetyController:
     def prepare_for_sleep(self, sleeping: bool) -> None:
         self.sleeping = sleeping
         if sleeping:
+            self.button_events_before_sleep = power_button_events()
             delay = int(self.policy["suspend_hibernate_delay_sec"])
             result = arm_hibernate_timer(delay)
             if result.returncode != 0:
@@ -182,14 +202,22 @@ class SafetyController:
                 logging.info("armed hibernation deadline for %s seconds", delay)
             return
 
+        baseline, self.button_events_before_sleep = self.button_events_before_sleep, {}
+        manual_wake = bool(baseline) and any(
+            path in baseline and count > baseline[path]
+            for path, count in power_button_events().items()
+        )
         systemctl("stop", HIBERNATE_TIMER)
         try:
-            closed = self.refresh_lid()
+            closed = self.refresh_lid(restart_timeout=manual_wake)
         except Exception:
             logging.exception("cannot read lid after resume; taking no automatic action")
             return
         if closed:
-            self.start_action("suspend", "system resumed while lid remained closed")
+            if manual_wake:
+                logging.info("power button woke the system with lid closed; keeping it awake")
+            else:
+                self.start_action("suspend", "system resumed while lid remained closed")
 
 
 def status(policy: dict[str, object]) -> int:

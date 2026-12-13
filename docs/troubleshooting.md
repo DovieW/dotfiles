@@ -226,6 +226,12 @@ the live PowerDevil policy, lid controller, and system fallback:
 dotfiles apply --profile kubuntu-laptop --tags kde
 ```
 
+On the IdeaPad, a short power-button press can keep the laptop awake after a
+closed-lid resume when Linux records an event from the ACPI power-button
+device. This starts a fresh five-hour closed-lid timeout. Other closed-lid
+resumes still return to sleep. The decision is logged by
+`journalctl -u dot-sleep-safety.service`.
+
 To repair only the event-driven lid controller without replacing KDE state or
 requiring administrator access:
 
