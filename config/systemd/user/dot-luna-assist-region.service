@@ -1,5 +1,5 @@
 [Unit]
-Description=Ask Luna about a selected screen region
+Description=Ask AI about a selected screen region
 
 [Service]
 Type=exec

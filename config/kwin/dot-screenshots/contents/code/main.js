@@ -46,7 +46,7 @@ registerShortcut(
 
 registerShortcut(
     "dot-luna-assist-region",
-    "Ask Luna about Screen Region",
+    "Ask AI about Screen Region",
     "Meta+Shift+L",
     function () { restartUnit("dot-luna-assist-region.service"); }
 );

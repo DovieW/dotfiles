@@ -1,5 +1,5 @@
 [Unit]
-Description=Select a rectangle and extract text with Luna OCR
+Description=Extract text from a selected screen region
 
 [Service]
 Type=exec

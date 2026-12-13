@@ -9,6 +9,16 @@ pre-existing edits are not included. If committing or pushing fails, report the
 failure explicitly and do not claim the changes were pushed. Follow any explicit
 user instruction to leave a particular change uncommitted or unpushed.
 
+## Personal software
+
+Read the [Personal software manifesto](https://github.com/DovieW/lifeops/blob/main/PERSONAL-SOFTWARE.md) for the design principles. Keep it independent of the build. Use personal names for applications, descriptive names for mods and verbs for actions. Preserve machine identifiers and compatibility commands. Look for an existing mod, capability or platform service to extend first.
+
+Before substantial feature work, record the user routine, existing implementations, relevant applications and libraries, available and discoverable skills, extra capabilities, measured tradeoffs, decision and revisit criteria. Compare accessibility, usability, maintenance, licensing, risk, packaging, performance and development cost. Review sources, pins and executable behavior before installing or invoking a third-party skill.
+
+Keep ImageGen CLI and Transcribe CLI permanently independent. An optional integration must use the published interface and work gracefully when the tool is absent. Never move their source, configuration, releases or credentials into Mods.
+
+Keep OS provisioning, driver and privileged service configuration here. Put user-facing enhancement behavior in Mods. Preserve standalone recovery without a private checkout. Use `dotfiles` in scripts and `/usr/bin/dot` for Graphviz. The short `dot` alias is for interactive shells. Inspect managed settings with `mods ai status` after migration. A personal skill belongs in the private configuration checkout and must be reviewed, validated and published there.
+
 ## Package updates must activate running code
 
 A successful package transaction does not mean running programs use the new
