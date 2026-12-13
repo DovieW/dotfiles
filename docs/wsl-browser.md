@@ -77,6 +77,9 @@ for headless Chrome only when the user explicitly requests it. Use the same
 mode on follow-up starts; the command won't restart a live session to switch
 modes. Stopping and starting in a different mode loses sign-in and tabs.
 
+New sessions launch Chrome with `--force-prefers-no-reduced-motion`, so sites
+see `prefers-reduced-motion: no-preference` without changing OS settings.
+
 The user enters their credentials and completes MFA in the WSLg window. Once
 they minimize it, use background tabs and avoid selecting tabs or raising the
 window unless needed.

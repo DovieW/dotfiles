@@ -77,6 +77,7 @@ class WslBrowserTests(unittest.TestCase):
                 self.assertNotIn(session, daemons)
                 self.assertIn("--isolated", args)
                 self.assertIn("--chromeArg=--profile-directory=policy-checks", args)
+                self.assertIn("--chromeArg=--force-prefers-no-reduced-motion", args)
                 self.assertIn("--headless=false" if kwargs.get("visible") else "--headless=true", args)
                 daemons[session] = "--no-headless" if kwargs.get("visible") else "--headless"
             elif command == "stop":

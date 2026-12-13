@@ -218,6 +218,7 @@ def start(db, env, args):
             launch = [
                 "start", f"--headless={'true' if args.invisible else 'false'}",
                 "--executablePath=/usr/bin/google-chrome", f"--chromeArg=--profile-directory={profile}",
+                "--chromeArg=--force-prefers-no-reduced-motion",
                 "--allowUnrestrictedPaths=false", "--performanceCrux=false",
             ]
             if proxy:
