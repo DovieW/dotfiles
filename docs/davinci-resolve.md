@@ -4,7 +4,7 @@ Both Kubuntu profiles enable the free Linux edition with `davinci_resolve`.
 Blackmagic targets Rocky Linux, so Kubuntu compatibility and GPU operation must
 be verified on each machine. The proprietary Studio edition is not installed.
 
-Run `bin/dot apply --profile kubuntu-laptop --tags davinci-resolve` (or use
+Run `bin/dotfiles apply --profile kubuntu-laptop --tags davinci-resolve` (or use
 `kubuntu-desktop`). This installs runtime dependencies and runs the official
 installer when exactly one `DaVinci_Resolve_*_Linux.zip` is in `~/Downloads`.
 Without an archive it reports installation pending; prerequisites alone do not

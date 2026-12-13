@@ -4,7 +4,7 @@ The `diagnostics` feature is enabled by `kubuntu-laptop` and inherited by
 `kubuntu-desktop`. Apply only this feature:
 
 ```sh
-dot apply --profile kubuntu-laptop --tags diagnostics
+dotfiles apply --profile kubuntu-laptop --tags diagnostics
 dot-diagnostics health
 ```
 
@@ -195,7 +195,7 @@ the service is enabled, and estimates from older diagnostic logs remain
 separate. Carrier totals can include traffic from other devices.
 
 Install or reapply only this recorder with
-`dot apply --profile kubuntu-laptop --tags traffic`.
+`dotfiles apply --profile kubuntu-laptop --tags traffic`.
 
 ### App and website activity
 

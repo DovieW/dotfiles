@@ -67,4 +67,4 @@ if [[ -z "$profile" ]]; then
   fi
 fi
 
-exec "$destination/bin/dot" bootstrap --profile "$profile"
+exec "$destination/bin/dotfiles" bootstrap --profile "$profile"

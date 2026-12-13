@@ -16,6 +16,6 @@ it starts and selects GDK's 100% or 200% application-scale bucket. This keeps
 the interface usable on the laptop's 175% panel without storing display IDs.
 
 ```bash
-dot apply --profile kubuntu-laptop --tags rustdesk
+dotfiles apply --profile kubuntu-laptop --tags rustdesk
 scripts/install-rustdesk-client --check
 ```

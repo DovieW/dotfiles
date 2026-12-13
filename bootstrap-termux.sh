@@ -8,5 +8,5 @@ fi
 
 pkg upgrade -y
 pkg install -y git openssh python nodejs-lts zsh
-exec "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/bin/dot" \
+exec "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/bin/dotfiles" \
   bootstrap --profile termux "$@"

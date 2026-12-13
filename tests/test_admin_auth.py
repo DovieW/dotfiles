@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AdminAuthenticationTests(unittest.TestCase):
     def setUp(self):
-        self.module = runpy.run_path(str(ROOT / "bin/dot"))
+        self.module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         self.globals = self.module["administrator_password"].__globals__
         self.enterContext(mock.patch.dict(os.environ, {}, clear=True))
         self.enterContext(mock.patch.dict(self.globals, {
@@ -123,7 +123,7 @@ class AdminAuthenticationTests(unittest.TestCase):
                 "DOTFILES_TESTING": "1", "DOT_TEST_MARKER": str(marker),
             }
             result = subprocess.run([
-                str(ROOT / "bin/dot"), "apply", "--profile", "kubuntu-desktop", "--tags", "nomachine",
+                str(ROOT / "bin/dotfiles"), "apply", "--profile", "kubuntu-desktop", "--tags", "nomachine",
             ], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue(marker.exists())

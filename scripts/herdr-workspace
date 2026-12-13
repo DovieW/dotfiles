@@ -52,7 +52,7 @@ class Client:
     def call(self, method, **params):
         # A timed-out mutation is never automatically repeated.
         with self.connect() as connection:
-            connection.sendall((json.dumps({"id": "dot", "method": method, "params": params}) + "\n").encode())
+            connection.sendall((json.dumps({"id": "dotfiles", "method": method, "params": params}) + "\n").encode())
             with connection.makefile("rb") as stream:
                 result = json.loads(stream.readline())
         if "error" in result:

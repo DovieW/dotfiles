@@ -23,5 +23,5 @@
   ansible.builtin.debug:
     msg: >-
       MeshCentral prerequisites are ready. Enrollment is intentionally separate:
-      run `dot meshcentral enroll`.
+      run `dotfiles meshcentral enroll`.
   when: "'meshagent.service' not in ansible_facts.services"

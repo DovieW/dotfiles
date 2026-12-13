@@ -51,7 +51,7 @@ If no tracked `devices/<device-id>.yml` exists, bootstrap offers new-computer
 baseline mode. It can also be selected explicitly:
 
 ```bash
-dot bootstrap --profile kubuntu-laptop --device-state new
+dotfiles bootstrap --profile kubuntu-laptop --device-state new
 ```
 
 After baseline completion, open a coding agent in the repository and say:
@@ -71,7 +71,7 @@ A tracked finalized device manifest is the recognition record. Automatic mode
 uses it when the logical device ID matches. Explicit restore is available with:
 
 ```bash
-dot bootstrap --profile kubuntu-laptop --device-state existing
+dotfiles bootstrap --profile kubuntu-laptop --device-state existing
 ```
 
 Existing mode refuses to continue without the manifest. It applies the same
@@ -80,9 +80,9 @@ safe baseline and then only that device's reviewed `approved_tags`.
 ## Commands
 
 ```bash
-dot finalize prepare --profile kubuntu-laptop
-dot finalize status --profile kubuntu-laptop
-dot finalize apply --profile kubuntu-laptop
+dotfiles finalize prepare --profile kubuntu-laptop
+dotfiles finalize status --profile kubuntu-laptop
+dotfiles finalize apply --profile kubuntu-laptop
 ```
 
 `prepare` is read-only apart from local state. `status` reports whether the
@@ -96,7 +96,7 @@ the managed migration instead of deleting `device.json` or creating a second
 key:
 
 ```bash
-dot device rename OLD-ID NEW-ID --profile kubuntu-laptop
+dotfiles device rename OLD-ID NEW-ID --profile kubuntu-laptop
 ```
 
 The command requires the rebooted system hostname to equal `NEW-ID`. It renames
@@ -110,7 +110,7 @@ still exists, do not rename that other computer or its credential. Restore the
 current host only:
 
 ```bash
-dot device restore-local --profile kubuntu-laptop
+dotfiles device restore-local --profile kubuntu-laptop
 ```
 
 This command requires the hostname-specific public key to already be the

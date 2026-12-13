@@ -128,7 +128,7 @@ def main() -> int:
         if current != expected:
             print(
                 "Codex managed settings differ; "
-                "run dot apply --profile kubuntu-laptop --tags codex."
+                "run dotfiles apply --profile kubuntu-laptop --tags codex."
             )
             return 1
         print("Codex managed settings are configured.")

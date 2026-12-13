@@ -5,6 +5,14 @@ export REPOS="${REPOS:-$HOME/repos}"
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+# Keep Graphviz available to programs. Only interactive shells get the alias.
+case $- in
+  *i*) alias dot=dotfiles ;;
+esac
+if [ -f "$XDG_CONFIG_HOME/shell/local.env" ] && [ -r "$XDG_CONFIG_HOME/shell/local.env" ]; then
+  # shellcheck disable=SC1091
+  . "$XDG_CONFIG_HOME/shell/local.env"
+fi
 export VP_HOME="${VP_HOME:-$HOME/.vite-plus}"
 export CLICOLOR=1
 unset NO_COLOR

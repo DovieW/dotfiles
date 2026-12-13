@@ -23,7 +23,7 @@ if grep -Eq '^codex: (current|installed)( |$)' <<<"$status"; then
 fi
 
 if [[ "$mode" == "--check" ]]; then
-  printf 'Herdr Codex integration is not installed; run dot apply with the herdr tag.\n' >&2
+  printf 'Herdr Codex integration is not installed; run dotfiles apply with the herdr tag.\n' >&2
   exit 1
 fi
 

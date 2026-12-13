@@ -31,7 +31,7 @@
     msg: >-
       KRdp was not installed because this workstation does not yet have an
       active Tailscale IPv4 address. Finish Tailscale enrollment, then run
-      `dot apply --profile kubuntu-desktop --tags krdp`.
+      `dotfiles apply --profile kubuntu-desktop --tags krdp`.
   when: not dot_krdp_tailscale_ready
 
 - name: Install Plasma's native RDP server and authorization tooling

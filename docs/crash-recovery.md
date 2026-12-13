@@ -5,7 +5,7 @@ history, protected journal retention and incident exports, see
 [Local Kubuntu diagnostics](diagnostics.md). The `diagnostics` tag complements
 the existing `recovery` tag.
 
-Install the scoped policy with `dot apply --profile kubuntu-laptop --tags recovery`.
+Install the scoped policy with `dotfiles apply --profile kubuntu-laptop --tags recovery`.
 This does not restart Chrome or reboot the laptop. A normal reboot is required
 after first installing kdump, followed by `sudo kdump-config show` and a check
 that `/sys/kernel/kexec_crash_loaded` contains `1`. No deliberate crash test is

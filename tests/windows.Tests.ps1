@@ -6,7 +6,7 @@ Describe 'Windows adapter' {
     It 'exists and parses' {
         $errors = $null
         [System.Management.Automation.Language.Parser]::ParseFile(
-            (Join-Path $Root 'bin\dot.ps1'),
+            (Join-Path $Root 'bin\dotfiles.ps1'),
             [ref]$null,
             [ref]$errors
         ) | Out-Null

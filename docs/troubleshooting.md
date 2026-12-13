@@ -8,7 +8,7 @@ Run `bw status`. If it reports unauthenticated, run `bw login` once. Do not add
 If this is the first machine and the bootstrap Secure Note does not exist, run:
 
 ```bash
-dot secrets initialize --draft ~/.config/dotfiles/bootstrap-draft.json
+dotfiles secrets initialize --draft ~/.config/dotfiles/bootstrap-draft.json
 ```
 
 Initialization refuses to overwrite an existing note.
@@ -23,7 +23,7 @@ gh auth login -h github.com -p ssh -w \
 ```
 
 ```bash
-dot secrets sync --profile PROFILE
+dotfiles secrets sync --profile PROFILE
 ```
 
 The public key remains safely stored even if registration could not run.
@@ -44,7 +44,7 @@ never stored in Git.
 List backups under `~/.local/state/dotfiles/backups`, then run:
 
 ```bash
-dot rollback RUN_ID
+dotfiles rollback RUN_ID
 ```
 
 ### KDE apply asks about different settings
@@ -59,11 +59,11 @@ stopping the other updates.
 To inspect changes or intentionally share a local preference:
 
 ```bash
-dot diff kde
-dot capture kde --only NAME
+dotfiles diff kde
+dotfiles capture kde --only NAME
 ```
 
-Use `dot apply --profile kubuntu-laptop --force-kde` only when the committed
+Use `dotfiles apply --profile kubuntu-laptop --force-kde` only when the committed
 repository copy should intentionally replace the live file. The replaced file
 is backed up for rollback.
 
@@ -72,8 +72,8 @@ setup never replaces KScreen topology. Repair the Kubuntu laptop's separately
 managed internal-display policy without touching geometry:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags display
-dot doctor --profile kubuntu-laptop
+dotfiles apply --profile kubuntu-laptop --tags display
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 The display action identifies the built-in Samsung OLED by EDID, temporarily
@@ -88,11 +88,11 @@ prevents uneven pointer motion in fullscreen Chromium and Electron windows.
 Inspect the selected and live state:
 
 ```bash
-dot panel status
-dot diff kde
+dotfiles panel status
+dotfiles diff kde
 ```
 
-Use `dot panel use windows-classic` to rebuild the baseline. The named profile
+Use `dotfiles panel use windows-classic` to rebuild the baseline. The named profile
 is authoritative: switching reconstructs its exact widget order, prints a
 rollback ID, and leaves Plasma-generated containment IDs host-local.
 
@@ -105,7 +105,7 @@ launcher with `--ozone-platform=wayland` to request native Wayland explicitly.
 This launcher requires a Wayland desktop session.
 
 ```bash
-dot apply --profile kubuntu-laptop --tags teams
+dotfiles apply --profile kubuntu-laptop --tags teams
 ```
 
 After saving message drafts and ending any call, fully quit Teams from its tray
@@ -120,8 +120,8 @@ or window-management problems, fully quit and temporarily run
 Repair the client, MIME database, desktop entry, and default association:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags rdp
-dot doctor --profile kubuntu-laptop
+dotfiles apply --profile kubuntu-laptop --tags rdp
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 Both `.rdp` and Azure `.rdpw` files should report the MIME type
@@ -145,7 +145,7 @@ At each launch, the managed Remmina helper queries KScreen for the primary
 display's current physical canvas and Plasma scale. It has Windows render at
 that same desktop scale while selecting FreeRDP's closest supported 100%, 140%,
 or 180% device bucket. This follows monitor and scaling changes without another
-`dot apply` and keeps text pixel-sharp. If KScreen is unavailable, it falls back
+`dotfiles apply` and keeps text pixel-sharp. If KScreen is unavailable, it falls back
 to the managed laptop's 2880×1800 canvas at 175% scale. The launcher deliberately
 relies on profile `viewmode=4`
 rather than passing Remmina's `--enable-fullscreen` flag: that flag makes GTK
@@ -184,19 +184,19 @@ retrying.
 Preview the managed package without actually locking:
 
 ```bash
-dot lockscreen preview
+dotfiles lockscreen preview
 ```
 
 Then restore its package, wallpaper, and correct `[Greeter][LnF]` setting:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags lockscreen
-dot doctor --profile kubuntu-laptop
+dotfiles apply --profile kubuntu-laptop --tags lockscreen
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 The custom QML omits media controls entirely. KDE's stock fallback also reads
 `showMediaControls=false` from the `LnF` subgroup; placing the key directly
-under `[Greeter]` has no effect. Use `dot lockscreen stock` to select KDE's
+under `[Greeter]` has no effect. Use `dotfiles lockscreen stock` to select KDE's
 complete stock shell while diagnosing a Plasma compatibility problem.
 
 The password field should appear immediately and stay visible after inactivity,
@@ -223,23 +223,23 @@ and explicitly asks PowerDevil to wake the display when the lid opens. Apply
 the live PowerDevil policy, lid controller, and system fallback:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags kde
+dotfiles apply --profile kubuntu-laptop --tags kde
 ```
 
 To repair only the event-driven lid controller without replacing KDE state or
 requiring administrator access:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags power
+dotfiles apply --profile kubuntu-laptop --tags power
 ```
 
 Verify both no-sleep behavior and the current lid-aware power choice with:
 
 ```bash
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
-On the finalized IdeaPad, `dot doctor` also verifies the system sleep-safety
+On the finalized IdeaPad, `dotfiles doctor` also verifies the system sleep-safety
 service and the locally generated hibernation resume configuration. Closing the
 lid does not immediately suspend. Five continuous closed hours force suspend,
 and every suspend attempts hibernation after fifteen hours. If the machine
@@ -251,7 +251,7 @@ After the hibernation configuration changes, reboot before trusting transport
 safety. Then run:
 
 ```bash
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 Physically verify one hibernate/resume cycle before relying on it. Opening the
@@ -349,14 +349,14 @@ notifications was not isolated; no persistent audio configuration was changed.
 Check the managed build, configuration, and live effect:
 
 ```bash
-dot gestures status
+dotfiles gestures status
 ```
 
 For an ordinary configuration problem, restore the tracked YAML and reload it:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags gestures
-dot gestures reload
+dotfiles apply --profile kubuntu-laptop --tags gestures
+dotfiles gestures reload
 ```
 
 The gesture-only apply path manages only InputActions and its KWin enable flag.
@@ -366,11 +366,11 @@ For immediate recovery, hold Backspace, Space, and Enter together for two
 seconds, or disable the KWin effect:
 
 ```bash
-dot gestures disable
+dotfiles gestures disable
 ```
 
 That command deliberately changes the live `kwinrc`, so KDE drift is expected
-until `dot gestures enable` or the gesture profile is reapplied. If KWin itself
+until `dotfiles gestures enable` or the gesture profile is reapplied. If KWin itself
 was just upgraded, log out and back in before re-enabling the plugin; it is
 compiled against the installed KWin version and cannot safely replace a shared
 library already loaded by the running compositor.
@@ -381,7 +381,7 @@ Check for libinput's jump detector:
 
 ```bash
 journalctl --user -b | grep "Touch jump detected and discarded"
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 The CIRQ1080 touchpad can deliver regular I2C reports in a burst. libinput
@@ -390,7 +390,7 @@ and discard it, which feels like a missed touch or a brief stop. The Kubuntu
 profile installs a quirk scoped to the Lenovo 83JM and exact touchpad identity:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags touchpad
+dotfiles apply --profile kubuntu-laptop --tags touchpad
 ```
 
 Log out and back in after applying because KWin creates its libinput context at
@@ -422,7 +422,7 @@ Logging into an already running remote desktop does not change that. Use a
 normal password login, or unlock the wallet manually in that session.
 
 The Kubuntu configuration checks once after graphical login and warns if the
-wallet stays locked. `dot doctor` reports the wallet state before querying
+wallet stays locked. `dotfiles doctor` reports the wallet state before querying
 Bitwarden or GitHub credentials and skips those queries while it is locked.
 GitHub authentication checks also have a timeout. A missing or unresponsive
 Secret Service is reported as unknown, rather than as unlocked.
@@ -430,7 +430,7 @@ Secret Service is reported as unknown, rather than as unlocked.
 To apply the KDE Wallet provider and guard without applying other desktop settings:
 
 ```bash
-dot apply --profile kubuntu-desktop --tags wallet
+dotfiles apply --profile kubuntu-desktop --tags wallet
 ```
 
 Use `kubuntu-laptop` on the laptop. On a machine previously using GNOME
@@ -453,27 +453,27 @@ The first command should report
 `SSH_AUTH_SOCK=$HOME/.bitwarden-ssh-agent.sock`. Existing graphical processes
 retain the environment with which they started, so reloading a vault or plugin
 is not sufficient after correcting the session agent. The Kubuntu profile
-masks Ubuntu's competing `ssh-agent.socket`; `dot doctor` verifies both that
+masks Ubuntu's competing `ssh-agent.socket`; `dotfiles doctor` verifies both that
 mask and the Bitwarden route. Managed Obsidian launchers additionally set the
 socket explicitly, but an Obsidian process that predates the fix must still be
 fully quit and reopened once.
 
 Enter the administrator password when prompted. PowerDevil is restarted only
 when its managed configuration changes. The systemd-logind fallback is
-guaranteed after the next reboot. Verify both layers with `dot doctor`.
+guaranteed after the next reboot. Verify both layers with `dotfiles doctor`.
 
 ## NVIDIA is still using Nouveau
 
 Apply the dynamically recommended Ubuntu desktop driver and reboot:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags gpu
+dotfiles apply --profile kubuntu-laptop --tags gpu
 sudo reboot
 ```
 
 The role follows the package marked `recommended` by `ubuntu-drivers` and sets
 PRIME on-demand. After reboot, verify the loaded driver, PRIME mode, and the
-rest of the workstation with `dot doctor --profile kubuntu-laptop`.
+rest of the workstation with `dotfiles doctor --profile kubuntu-laptop`.
 
 On the IdeaPad Pro 5 16IAH10 with PZCN55WW firmware, driver 595.84's optional
 `nvidia-powerd` Dynamic Boost daemon crashes while reading SBIOS power data.
@@ -484,7 +484,7 @@ workaround.
 
 ## Apply needs ChatGPT Desktop closed on a headless Remote Control host
 
-`dot apply` prompts before upgrades when ChatGPT Desktop conflicts with the
+`dotfiles apply` prompts before upgrades when ChatGPT Desktop conflicts with the
 selected headless Remote Control configuration. Choose automatic close, close
 the app yourself and then choose continue, or quit. Automatic close requests
 normal termination and verifies that the app exited; if it remains running,
@@ -523,14 +523,14 @@ Git branch when applicable, and the previous command's nonzero exit status.
 
 ## Package updates fail before the first APT task
 
-Interactive `dot apply` and `dot update` runs tell Ansible to request its become
+Interactive `dotfiles apply` and `dotfiles update` runs tell Ansible to request its become
 password before the play starts. Ansible then supplies that password directly
 to each privileged task instead of depending on a terminal-specific sudo
 timestamp. Noninteractive runs require passwordless sudo or stop before the
 play with an instruction to retry in a terminal.
 
 Ubuntu 26.04 supplies `sudo-rs`, whose PAM prompt wraps the custom token passed
-by Ansible. `dot` detects `/usr/lib/cargo/bin/sudo` and selects the repository's
+by Ansible. `dotfiles` detects `/usr/lib/cargo/bin/sudo` and selects the repository's
 `sudo_rs` become plugin so Ansible recognizes that wrapped prefix. Other Linux
 systems continue using Ansible's standard `sudo` plugin.
 
@@ -539,8 +539,8 @@ systems continue using Ansible's standard `sudo` plugin.
 Run the profile-specific checks and repair only Docker:
 
 ```bash
-dot doctor --profile kubuntu-laptop
-dot apply --profile kubuntu-laptop --tags docker
+dotfiles doctor --profile kubuntu-laptop
+dotfiles apply --profile kubuntu-laptop --tags docker
 ```
 
 After the first apply, log out and back in so the new `docker` group membership
@@ -559,13 +559,13 @@ Integration settings, shut WSL down, and retry. Do not keep both engines active.
 Check the managed package, daemon, and enrollment independently:
 
 ```bash
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 systemctl status tailscaled
 tailscale status
 ```
 
 Repair the package and service with
-`dot apply --profile kubuntu-laptop --tags tailscale`. A new installation
+`dotfiles apply --profile kubuntu-laptop --tags tailscale`. A new installation
 reports `NeedsLogin` until you run `sudo tailscale up` and authenticate with the
 browser URL it prints. Dotfiles intentionally stores neither an auth key nor
 Tailscale's machine identity.
@@ -579,20 +579,20 @@ the WSL profiles intentionally omit it and rely on the Windows host network.
 Test the managed configuration without opening the UI:
 
 ```bash
-dot nvim status --profile kubuntu-laptop
-dot doctor --profile kubuntu-laptop
+dotfiles nvim status --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 The first command loads the locked plugin graph, required modules, mappings,
 clipboard option, and Lua Tree-sitter parser in headless mode. Repair the
-managed link with `dot apply --profile kubuntu-laptop --tags nvim`. On WSL,
+managed link with `dotfiles apply --profile kubuntu-laptop --tags nvim`. On WSL,
 substitute the personal or work profile.
 
-If a plugin update is available, use `dot nvim update --check` before applying
-it. Do not run `:Lazy update` as the normal maintenance path: the dot command
+If a plugin update is available, use `dotfiles nvim update --check` before applying
+it. Do not run `:Lazy update` as the normal maintenance path: the dotfiles command
 tests the candidate away from live editor data and records a rollback ID. If a
 promoted release regresses at runtime, use the printed
-`dot nvim rollback RUN_ID --profile PROFILE` command.
+`dotfiles nvim rollback RUN_ID --profile PROFILE` command.
 
 Language servers and formatters live under Neovim's Mason data directory. Open
 `:Mason` to inspect an individual installation and `:LspInfo` to inspect the
@@ -610,13 +610,13 @@ loginctl show-user "$USER" --property=Linger
 ```
 
 If the standalone CLI or native daemon state is missing, rerun
-`dot apply --profile kubuntu-laptop --tags codex`. The profile installs the
+`dotfiles apply --profile kubuntu-laptop --tags codex`. The profile installs the
 verified stable standalone release, removes the obsolete parallel app-server
 units, and bootstraps Codex's native daemon with Remote Control enabled.
 
 If remote sessions show an older model catalog after the CLI updates, compare
 `appServerVersion` and `managedCodexVersion` in `codex app-server daemon version`.
-`dot codex update` and `dot update --apps` now restart a mismatched managed daemon.
+`dotfiles codex update` and `dotfiles update --apps` now restart a mismatched managed daemon.
 They can also replace one legacy unmanaged daemon when it is the sole stale
 standalone owner of the exact Codex control socket; otherwise they stop with an
 ownership error rather than killing an ambiguous process.
@@ -633,7 +633,7 @@ If Desktop reports that it could not enable Remote Control while the logs say
 with Desktop. Fully close active Codex work, then run:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags codex
+dotfiles apply --profile kubuntu-laptop --tags codex
 ```
 
 The apply intentionally disconnects the obsolete owner once, writes the native

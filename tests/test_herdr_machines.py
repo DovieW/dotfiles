@@ -76,7 +76,7 @@ class HerdrMachinesTests(unittest.TestCase):
             self.run_reconcile([{**self.existing, "target": "other"}])
 
     def test_profiles_select_only_the_other_machine(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         for profile, filename, label, target in (
             ("kubuntu-laptop", "machines.json", "Desktop", "dovie@dovie-desktop-linux"),
             ("kubuntu-desktop", "machines-laptop.json", "Laptop", "dovie@dovie-ideapad-linux"),

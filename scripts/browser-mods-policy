@@ -80,7 +80,7 @@ def main():
     elevated = os.geteuid() == 0
     uid = int(os.environ.get("SUDO_UID", "-1")) if elevated else os.getuid()
     if uid <= 0:
-        raise ValueError("Run through dot as the personal Chrome user.")
+        raise ValueError("Run through dotfiles as the personal Chrome user.")
     owner = pwd.getpwuid(uid)
     group = grp.getgrgid(owner.pw_gid)
     primary_users = {user.pw_name for user in pwd.getpwall() if user.pw_gid == group.gr_gid}

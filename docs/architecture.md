@@ -202,11 +202,11 @@ than a patched or locally compiled RDP client.
 
 ## Adapters
 
-`bin/dot` is the canonical command on Linux, WSL, and Termux. It resolves
+`bin/dotfiles` is the canonical command on Linux, WSL, and Termux. It resolves
 profile inheritance before calling Ansible. It also has a direct mode used by
 Ansible to install portable links idempotently.
 
-`bin/dot.ps1` provides Windows prerequisite checks and configuration. It never
+`bin/dotfiles.ps1` provides Windows prerequisite checks and configuration. It never
 installs applications or prerequisites.
 
 ## JavaScript toolchain
@@ -264,19 +264,19 @@ reference. It is not deployed and is not a second source of truth.
 
 `config/fzf/fzfrc` is the shared presentation layer for every external FZF
 surface. It deliberately contains only colors, borders, padding, indicators,
-and selection styling. Shell widgets, `fzf-tab`, `dot`, Git helpers, and
+and selection styling. Shell widgets, `fzf-tab`, `dotfiles`, Git helpers, and
 PowerShell each choose geometry appropriate to their workflow.
 
 Preview ownership follows the same boundary. The portable
 `dot-fzf-preview` helper renders files with `bat` and directories with `eza`,
-with standard-command fallbacks. Git and `dot` provide semantic previews of
+with standard-command fallbacks. Git and `dotfiles` provide semantic previews of
 their own, while history and SSH selection remain compact. Neovim's fzf-lua
 uses the same visual language but retains native editor previews and
 highlighting.
 
 The managed `transcribe` program is a compiled Bun/TypeScript application using
 OpenTUI and SolidJS. The common shell feature links a bootstrap entry point;
-`dot transcribe install` and `dot transcribe update` resolve the latest published
+`dotfiles transcribe install` and `dotfiles transcribe update` resolve the latest published
 GitHub release, verify its accompanying SHA-256 checksum, and atomically make
 it current. `TRANSCRIBE_VERSION` provides an explicit version override. Check
 mode compares against the latest release without changing files or restarting
@@ -321,11 +321,11 @@ type. Kubuntu and Windows use Bitwarden's agent; WSL and Termux materialize the
 same device key with mode `0600`. Git uses the public key file for SSH signing.
 
 Bitwarden sessions are passed per command and are never written to startup
-files. A session unlocked by `dot` is locked in a `finally` path.
+files. A session unlocked by `dotfiles` is locked in a `finally` path.
 
 ## KDE
 
-Only the reviewed allowlist in `bin/dot` is portable. KDE Wallet, recent files,
+Only the reviewed allowlist in `bin/dotfiles` is portable. KDE Wallet, recent files,
 caches, session state, and KScreen's hardware identifiers are excluded. Every
 replaced destination is backed up before a managed copy is installed, so KDE
 and applications cannot mutate the repository during normal use.
@@ -343,7 +343,7 @@ IdeaPad's Samsung `ATNA60HR01-0` OLED by EDID and provisions Lenovo's X-Rite
 profiles from the mounted Windows installation. The proprietary profiles stay
 machine-local under `~/.local/share/color/icc/lenovo`.
 
-Two reversible SDR color modes are available through `dot display`:
+Two reversible SDR color modes are available through `dotfiles display`:
 
 - `windows-native` is the managed default. It uses `LEN8BAD_Native`, matching
   Lenovo Vantage's saved Windows `ColorState` 7. This is the appropriate
@@ -351,8 +351,8 @@ Two reversible SDR color modes are available through `dot display`:
 - `factory-accurate` uses `LEN8BAD_Default`, Lenovo `ColorState` 4. It is the
   restrained factory-calibrated choice for color-managed work.
 
-`dot display status` reports the live mode. `dot display use windows-native`
-and `dot display use factory-accurate` switch immediately without changing
+`dotfiles display status` reports the live mode. `dotfiles display use windows-native`
+and `dotfiles display use factory-accurate` switch immediately without changing
 resolution, scaling, refresh rate, or connector geometry. Running the full
 Kubuntu profile restores `windows-native`. The mode is also reachable from
 the FZF palette under **Save and configuration → Internal OLED color mode**.
@@ -366,7 +366,7 @@ cannot combine the managed ICC with HDR; SDR is the consistent daily-use
 mode. KScreen's “automatic” color-resolution readout describes
 negotiated transport/compositor precision and may show a 12-bit ceiling even
 though the panel EDID describes a native 10-bit panel. Running
-`dot apply --profile kubuntu-laptop --tags display` reprovisions this policy
+`dotfiles apply --profile kubuntu-laptop --tags display` reprovisions this policy
 without replacing host-local geometry.
 
 Windows Native mode also expands ordinary SDR/sRGB colors across the OLED's
@@ -501,7 +501,7 @@ tracked `plasmaparc`.
 
 InputActions follows the latest stable tags of its control-tool and KWin-plugin
 repositories. Because the plugin links against KWin, the build state records
-the installed KWin package version. A normal `dot update` rebuilds it whenever
+the installed KWin package version. A normal `dotfiles update` rebuilds it whenever
 either a stable InputActions release or KWin changes. Only libinput-backed
 three- and four-finger gestures are used, so the optional udev rule granting
 raw touchpad-device access is deliberately not installed.
@@ -544,7 +544,7 @@ package dependency and leaves previously encrypted keyring files in place.
 `dot-desktop-wallet.service` checks the KDE-backed Secret Service collection after
 graphical login and warns once if KDE Wallet stays locked. Its read-only probe
 never reads secrets or requests an unlock. Dotfiles checks this dependency
-before desktop credential setup and in `dot doctor`, so a locked wallet is
+before desktop credential setup and in `dotfiles doctor`, so a locked wallet is
 reported directly instead of looking like a Bitwarden or GitHub failure.
 Passwordless SDDM login cannot unlock an encrypted wallet; normal password
 login remains the supported path.
@@ -552,8 +552,8 @@ login remains the supported path.
 ### Imagegen release management
 
 The shell profile links `imagegen` to its managed release, or to a first-use
-bootstrap launcher when the release is absent. `dot imagegen install/update/check`,
-`dot update`, and `dot doctor` share `scripts/install-imagegen`. The helper uses
+bootstrap launcher when the release is absent. `dotfiles imagegen install/update/check`,
+`dotfiles update`, and `dotfiles doctor` share `scripts/install-imagegen`. The helper uses
 authenticated GitHub CLI access to the private repository, resolves the latest
 stable release (or `IMAGEGEN_VERSION`), validates the named asset in `SHA256SUMS`,
 checks the binary version in temporary app directories, and atomically activates

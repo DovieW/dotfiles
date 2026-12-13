@@ -27,7 +27,7 @@ class KdeApplyTests(unittest.TestCase):
         self.live.parent.mkdir(parents=True)
         self.baseline = self.root / "baseline.json"
         self.relative = ".config/kwinrc"
-        self.module = runpy.run_path(str(ROOT / "bin/dot"))
+        self.module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         self.check = self.module["check_kde_apply_conflicts"]
         patches = [
             mock.patch.dict(self.check.__globals__, {

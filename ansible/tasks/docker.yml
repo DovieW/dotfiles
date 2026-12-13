@@ -22,7 +22,7 @@
       Native Docker in WSL requires WSL 2 with systemd. Update WSL from an
       elevated PowerShell window with `wsl --update`. If systemd is not already
       enabled, add `[boot]` and `systemd=true` to /etc/wsl.conf, then run
-      `wsl --shutdown` in PowerShell and retry dot apply.
+      `wsl --shutdown` in PowerShell and retry dotfiles apply.
   when: dot_profile_data.features.wsl | default(false)
 
 - name: Resolve the active WSL Docker socket

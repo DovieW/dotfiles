@@ -17,7 +17,7 @@
           - dot_profile_data.packages is mapping
           - dot_device_manifest is mapping
         fail_msg: >-
-          Run this playbook through bin/dot so inherited profile data is
+          Run this playbook through bin/dotfiles so inherited profile data is
           supplied.
       tags: [always]
 
@@ -463,7 +463,7 @@
         that: dot_brew.rc == 0
         fail_msg: >-
           Homebrew is required for shared CLI tools. Install it from
-          https://brew.sh, then rerun dot apply.
+          https://brew.sh, then rerun dotfiles apply.
       when: (dot_profile_data.packages.brew | default([]) | length) > 0
       tags: [packages, app-updates]
 
@@ -630,17 +630,6 @@
       when: dot_profile_data.features.playwright_cli | default(false)
       tags: [packages, playwright-cli, ai-customization]
 
-    - name: Set up AI Customization
-      ansible.builtin.command:
-        argv: >-
-          {{ [dot_repo + '/scripts/ai-customization']
-             + (['apply', '--check'] if ansible_check_mode else ['install'])
-             + ['--profile', dot_profile] }}
-      check_mode: false
-      changed_when: false
-      when: dot_profile_data.features.ai_customization | default(false)
-      tags: [ai-customization]
-
     - name: Install or upgrade managed npm CLI packages
       ansible.builtin.command:
         argv: [npm, install, --global, "{{ item }}@latest"]
@@ -688,14 +677,14 @@
     - name: Apply portable configuration
       ansible.builtin.command:
         argv:
-          - "{{ dot_repo }}/bin/dot"
+          - "{{ dot_repo }}/bin/dotfiles"
           - apply
           - --profile
           - "{{ dot_profile }}"
           - --direct
           - --tags
           - "{{ ansible_run_tags | join(',') }}"
-      # The outer dot process has already reviewed local KDE preferences.
+      # The outer dotfiles process has already reviewed local KDE preferences.
       # Bypass a second review without forcing a replacement of local values.
       environment:
         DOTFILES_KDE_PREFLIGHT_OK: "1"
@@ -800,7 +789,7 @@
     - name: Verify the managed Neovim runtime
       ansible.builtin.command:
         argv:
-          - "{{ dot_repo }}/bin/dot"
+          - "{{ dot_repo }}/bin/dotfiles"
           - nvim
           - status
           - --profile

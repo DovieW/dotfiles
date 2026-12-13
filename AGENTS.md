@@ -65,7 +65,7 @@ defined device-finalization workflow. Do not interpret it as a request to
 blindly apply the entire `kubuntu-laptop` profile.
 
 1. Read `docs/finalize-computer.md` completely.
-2. Run `bin/dot finalize prepare --profile <profile>` to refresh the local,
+2. Run `bin/dotfiles finalize prepare --profile <profile>` to refresh the local,
    privacy-bounded inventory and `~/.local/state/dotfiles/finalization-handoff.md`.
 3. Inspect the handoff and inventory plus current live hardware using
    read-only commands. Distinguish automatically detectable policy from a real
@@ -78,12 +78,12 @@ blindly apply the entire `kubuntu-laptop` profile.
    peripheral, display, or intended-use differences.
 6. Validate repository tests and the relevant targeted/check-mode behavior.
    Review every privileged or externally visible change before applying it.
-7. Run `bin/dot finalize apply --profile <profile>` only after the tracked
+7. Run `bin/dotfiles finalize apply --profile <profile>` only after the tracked
    manifest accurately describes the reviewed machine.
    For native Kubuntu, confirm the early remote-support phase completed:
    Tailscale must be joined and normal key-only OpenSSH must be active. Do not
    substitute Tailscale SSH or place reusable private/auth keys on DOTBOOT.
-8. Run `bin/dot doctor --profile <profile>`. Enrollment, authentication,
+8. Run `bin/dotfiles doctor --profile <profile>`. Enrollment, authentication,
    reboot, attached-display, and other physical acceptance boundaries must be
    reported separately; do not disguise them as completed validation.
 9. Commit and push the durable source changes with selective staging. Refresh a
@@ -95,11 +95,11 @@ manifest is the durable recognition record used by future installs and chats.
 The generated handoff is local state and must not be committed.
 
 If the user corrected the OS hostname after identity bootstrap, use
-`bin/dot device rename OLD NEW --profile PROFILE`; do not delete device state or
+`bin/dotfiles device rename OLD NEW --profile PROFILE`; do not delete device state or
 create replacement credentials manually.
 
 If two physical computers accidentally share one local device ID, do not use
 `device rename`, because that would move the other computer's Bitwarden item.
-Use `bin/dot device restore-local --profile PROFILE` only after confirming the
+Use `bin/dotfiles device restore-local --profile PROFILE` only after confirming the
 current hostname-specific public key is already configured and present in the
 Bitwarden SSH agent.

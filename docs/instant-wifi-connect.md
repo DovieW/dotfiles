@@ -23,11 +23,11 @@ keeps the window open if a connection fails.
   Bluetooth service. If you selected a device earlier, it retries that device
   after the restart.
 
-Install with `bin/dot apply --profile kubuntu-laptop --tags connection-check`.
+Install with `bin/dotfiles apply --profile kubuntu-laptop --tags connection-check`.
 
 On the IdeaPad Pro 5 16IAH10 (83JM), the airplane icon key opens Instant Connect.
 Apply both the launcher and hardware remap with
-`bin/dot apply --profile kubuntu-laptop --tags connection-check,instant-connect-key`.
+`bin/dotfiles apply --profile kubuntu-laptop --tags connection-check,instant-connect-key`.
 The airplane key appears as Go in Plasma's shortcuts. Plain F8 keeps its normal behavior.
 See [Remapping laptop hardware keys on Plasma](hardware-keys.md) for the
 diagnostic steps and the reason the extra-button device is reattached.
@@ -46,7 +46,7 @@ The watcher only switches to Tangerine from `green` or the saved S25 Ultra
 hotspot profile, and only when the laptop has seen a matching access point
 recently. If needed, it requests one scan and waits briefly. Turning Wi-Fi
 off or disconnecting explicitly takes precedence. Requests never enable
-the radio. Apply with `bin/dot apply --profile kubuntu-laptop --tags wifi-resume`.
+the radio. Apply with `bin/dotfiles apply --profile kubuntu-laptop --tags wifi-resume`.
 
 ## Optional phone handoff
 

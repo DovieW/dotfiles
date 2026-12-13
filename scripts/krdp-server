@@ -11,7 +11,7 @@ data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/krdpserver"
 certificate="$data_dir/krdp.crt"
 certificate_key="$data_dir/krdp.key"
 if [[ ! -r "$certificate" || ! -r "$certificate_key" ]]; then
-  echo "KRdp TLS identity is missing; run dot apply --profile kubuntu-desktop --tags krdp." >&2
+  echo "KRdp TLS identity is missing; run dotfiles apply --profile kubuntu-desktop --tags krdp." >&2
   exit 1
 fi
 

@@ -11,7 +11,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 WALLET = runpy.run_path(str(ROOT / "scripts/desktop-wallet"))
-DOT = runpy.run_path(str(ROOT / "bin/dot"))
+DOT = runpy.run_path(str(ROOT / "bin/dotfiles"))
 
 
 def result(output="", code=0):

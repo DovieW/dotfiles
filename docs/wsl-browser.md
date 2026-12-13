@@ -1,21 +1,21 @@
 # WSL browser environments
 
-`dot wsl-browser` runs inside WSL2, directly or through an existing SSH command
+`dotfiles wsl-browser` runs inside WSL2, directly or through an existing SSH command
 that lands in WSL. It uses Linux Google Chrome and the standalone
 `chrome-devtools` CLI. Neither a browser server nor a Chrome debugging port is
-needed. Use `bin/dot` from this checkout if `dot` is not on your WSL `PATH`.
+needed. Use `bin/dotfiles` from this checkout if `dotfiles` is not on your WSL `PATH`.
 
-The tracked agent guides are [WSL Chrome](../config/ai-customization/skills/wsl-chrome-browser/SKILL.md)
-and [WSL SSH tunnel](../config/ai-customization/skills/wsl-ssh-tunnel/SKILL.md).
+The WSL Chrome and WSL SSH tunnel agent guides are managed in the
+personal skills collection through Desktop Mods.
 Keep host-specific setup, private runbooks, keys, and installed skill copies
 outside this public repository.
 
 ## Find an environment first
 
 ```bash
-dot wsl-browser find --here
-dot wsl-browser find --path /path/to/project --query "admin portal"
-dot wsl-browser show "$environment_id"
+dotfiles wsl-browser find --here
+dotfiles wsl-browser find --path /path/to/project --query "admin portal"
+dotfiles wsl-browser show "$environment_id"
 ```
 
 `find` matches folders above or below the requested path and environments in the
@@ -29,7 +29,7 @@ your agent host's current chat metadata. For nested chats, use the nested chat's
 ID and title, not the parent session's. Don't invent another chat's ID.
 
 ```bash
-dot wsl-browser create --name "Admin portal checks" \
+dotfiles wsl-browser create --name "Admin portal checks" \
   --description "Read-only policy verification for this repository" \
   --chat-id "$chat_id" --chat-title "$chat_title"
 ```
@@ -41,9 +41,9 @@ its browser sessions. Each chat gets its own named, temporary Chrome profile.
 ## Maintain the bookmarks bar
 
 ```bash
-dot wsl-browser bookmarks list "$environment_id"
-dot wsl-browser bookmarks add "$environment_id" "https://example.com/docs" --title "Project docs"
-dot wsl-browser bookmarks remove "$environment_id" "https://example.com/docs"
+dotfiles wsl-browser bookmarks list "$environment_id"
+dotfiles wsl-browser bookmarks add "$environment_id" "https://example.com/docs" --title "Project docs"
+dotfiles wsl-browser bookmarks remove "$environment_id" "https://example.com/docs"
 ```
 
 Agents can curate stable links essential to the environment, such as project
@@ -58,9 +58,9 @@ temporary profile, including its browsing data and sign-ins.
 ## Start and use a session
 
 ```bash
-dot wsl-browser start "$environment_id" --chat-id "$chat_id"
-dot wsl-browser status "$environment_id" --chat-id "$chat_id"
-dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
+dotfiles wsl-browser start "$environment_id" --chat-id "$chat_id"
+dotfiles wsl-browser status "$environment_id" --chat-id "$chat_id"
+dotfiles wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
 ```
 
 `open` switches to the requested page by default. If the startup blank tab is
@@ -90,7 +90,7 @@ By default, `open` uses the network as seen from WSL. If the server is listening
 on `dovw` instead, opt in explicitly:
 
 ```bash
-dot wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id" --from dovw
+dotfiles wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id" --from dovw
 ```
 
 Use an HTTP(S) URL with `localhost` or `127.0.0.1` and an explicit port. The
@@ -111,7 +111,7 @@ them open. Run `stop` even if Chrome already exited so it also removes the
 forward. Stop only your own session.
 
 ```bash
-dot wsl-browser stop "$environment_id" --chat-id "$chat_id"
+dotfiles wsl-browser stop "$environment_id" --chat-id "$chat_id"
 ```
 
 If the workload requires an approved proxy, pass `start --proxy` with its

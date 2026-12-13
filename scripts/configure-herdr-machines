@@ -33,7 +33,7 @@ def reconcile(source, check=False):
                 print(f"Herdr machine {label} is configured.")
                 continue
             if check:
-                print(f"Herdr machine {label} is disabled; rerun dot apply --tags herdr.")
+                print(f"Herdr machine {label} is disabled; rerun dotfiles apply --tags herdr.")
                 missing = True
                 continue
             result = command(["herdr", "machine", "enable", matches[0]["id"]])
@@ -42,7 +42,7 @@ def reconcile(source, check=False):
             print(f"CHANGED Herdr machine {label} enabled.")
             continue
         if check:
-            print(f"Herdr machine {label} is missing; rerun dot apply --tags herdr.")
+            print(f"Herdr machine {label} is missing; rerun dotfiles apply --tags herdr.")
             missing = True
             continue
         if any(item["label"] == label for item in saved):
@@ -61,7 +61,7 @@ def reconcile(source, check=False):
             result = None
         if result is None or result.returncode:
             print(f"DEFERRED Herdr machine {label}: verify ssh {target} and a compatible "
-                  "remote Herdr installation, then rerun dot apply --tags herdr. "
+                  "remote Herdr installation, then rerun dotfiles apply --tags herdr. "
                   "Registration was not confirmed.")
             continue
         print(f"CHANGED Herdr machine {label} registered.")

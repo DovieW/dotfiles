@@ -40,5 +40,5 @@ if (Test-Path $Destination) {
     git -C $Destination remote add origin git@github.com:DovieW/dotfiles.git
 }
 
-& (Join-Path $Destination 'bin\dot.ps1') bootstrap --profile windows-host
+& (Join-Path $Destination 'bin\dotfiles.ps1') bootstrap --profile windows-host
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

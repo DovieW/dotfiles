@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-DOT = ROOT / "bin/dot"
+DOT = ROOT / "bin/dotfiles"
 os.environ["DOTFILES_TESTING"] = "1"
 
 
@@ -945,8 +945,8 @@ class DotCliTests(unittest.TestCase):
              }):
             with self.assertRaises(module["DotError"]) as raised:
                 function(module["load_profile"]("kubuntu-laptop"), "old-device")
-        self.assertIn("dot device rename old-device new-device", str(raised.exception))
-        self.assertIn(str(ROOT / "bin/dot"), str(raised.exception))
+        self.assertIn("dotfiles device rename old-device new-device", str(raised.exception))
+        self.assertIn(str(ROOT / "bin/dotfiles"), str(raised.exception))
 
     def test_bootstrap_offers_to_migrate_hostname_identity_drift(self):
         cli = DOT.read_text()
@@ -1627,7 +1627,7 @@ class DotCliTests(unittest.TestCase):
         self.assertIn("meshagent.service", task)
         self.assertNotIn("mesh_id", task)
         docs = (ROOT / "docs/meshcentral.md").read_text()
-        self.assertIn("dot meshcentral enroll", docs)
+        self.assertIn("dotfiles meshcentral enroll", docs)
         self.assertIn("never evaluated by a shell", docs)
         self.assertIn("does not depend on Bitwarden", docs)
         cli = DOT.read_text()
@@ -2102,10 +2102,10 @@ class DotCliTests(unittest.TestCase):
         self.assertIn('name = "sudo_rs"', plugin)
         self.assertIn("default: -H -S", plugin)
         self.assertNotIn("default: -H -S -n", plugin)
-        dot = DOT.read_text()
-        self.assertIn('Path("/usr/lib/cargo/bin/sudo")', dot)
-        self.assertIn('["--become-method", "sudo_rs"]', dot)
-        self.assertIn('apply_env["ANSIBLE_CONFIG"]', dot)
+        dotfiles = DOT.read_text()
+        self.assertIn('Path("/usr/lib/cargo/bin/sudo")', dotfiles)
+        self.assertIn('["--become-method", "sudo_rs"]', dotfiles)
+        self.assertIn('apply_env["ANSIBLE_CONFIG"]', dotfiles)
         config = (ROOT / "ansible/ansible.cfg").read_text()
         self.assertIn("become_plugins = become_plugins", config)
         self.assertNotIn("become_ask_pass", config)
@@ -2319,7 +2319,7 @@ else:
         task = (ROOT / "ansible/tasks/rustdesk-client.yml").read_text()
         installer = (ROOT / "scripts/install-rustdesk-client").read_text()
         docs = (ROOT / "docs/rustdesk.md").read_text()
-        cli = (ROOT / "bin/dot").read_text()
+        cli = (ROOT / "bin/dotfiles").read_text()
         desktop = (ROOT / "config/rustdesk/rustdesk-client.desktop").read_text()
         launcher = (ROOT / "config/rustdesk/rustdesk-client").read_text()
 
@@ -2349,9 +2349,13 @@ else:
         readiness = (ROOT / "scripts/wait-nomachine-tailscale").read_text()
         docs = (ROOT / "docs/nomachine.md").read_text()
         display = (ROOT / "scripts/nomachine-display").read_text()
+        self.assertIn("_linux nomachine-display", display)
         remote_panel = (ROOT / "scripts/remote-panel").read_text()
+        self.assertIn("_linux remote-panel", remote_panel)
         client = (ROOT / "scripts/nomachine-client").read_text()
+        self.assertIn("_linux nomachine-client", client)
         microphone = (ROOT / "scripts/nomachine-microphone-guard").read_text()
+        self.assertIn("_linux nomachine-microphone-guard", microphone)
         desktop = (ROOT / "config/nomachine/NoMachine-base.desktop").read_text()
         session_desktop = (
             ROOT / "config/nomachine/NoMachine-nxs.desktop"
@@ -2385,38 +2389,19 @@ else:
         self.assertIn("EnableLockScreen", task)
         self.assertIn("gamescope", task)
         self.assertIn("nomachine-client", task)
-        self.assertIn("REMOTE_WIDTH = 1920", display)
-        self.assertIn("REMOTE_HEIGHT = 1200", display)
-        self.assertIn("REMOTE_SCALE = 1.15", display)
-        self.assertIn("display driver did not apply", display)
-        self.assertIn("/usr/local/libexec/remote-panel", display)
-        self.assertIn("org.kde.PlasmaShell.evaluateScript", remote_panel)
-        self.assertIn('"hiding": "none"', remote_panel)
-        self.assertIn("state[\"sessions\"]", remote_panel)
-        self.assertIn('session.get("source") == source', remote_panel)
-        self.assertIn("restored", display)
         self.assertIn("previous hiding mode", docs)
         self.assertIn("physical monitor", docs)
-        self.assertIn("GAMESCOPE_SCALE = 1.5", client)
-        self.assertIn('"kscreen-doctor", "--json"', client)
-        self.assertIn('"-W"', client)
         self.assertIn("including icons and controls", task)
         self.assertIn("nomachine-microphone-guard", task)
-        self.assertIn("application.process.binary", microphone)
-        self.assertIn("set-source-output-mute", microphone)
-        self.assertIn("MICROPHONE_GUARD", client)
         self.assertIn("~/.local/bin/nomachine-client", desktop)
         self.assertIn("~/.local/bin/nomachine-client", session_desktop)
         self.assertNotIn("Exec=nomachine-client", desktop)
-        self.assertIn("STATE_FILE.unlink(missing_ok=True)", display)
         self.assertIn('value: "0"', task)
         self.assertIn("local keyboard and mouse remain active", docs)
-        self.assertNotIn("REMOTE_BRIGHTNESS", display)
-        self.assertIn("Hooks must never prevent a remote login", display)
         self.assertIn("restored after the last session", docs)
         self.assertIn("sha256:", task)
         self.assertIn("nx://", task)
-        self.assertIn("dot apply --profile kubuntu-laptop --tags nomachine", docs)
+        self.assertIn("dotfiles apply --profile kubuntu-laptop --tags nomachine", docs)
 
     def test_kubuntu_desktop_manages_private_native_krdp(self):
         module = runpy.run_path(str(DOT))
@@ -2431,6 +2416,7 @@ else:
         ).read_text()
         panel_watch = (ROOT / "scripts/krdp-panel-watch").read_text()
         scale = (ROOT / "scripts/krdp-scale").read_text()
+        self.assertIn("_linux krdp-scale", scale)
         self.assertIn("/gfx", client)
         self.assertNotIn("AVC444", client)
         self.assertIn("WITH_GFX_H264=ON", client)
@@ -2477,27 +2463,14 @@ else:
         self.assertIn("ExecStart=%h/.local/libexec/krdp-server", service)
         self.assertIn("Wants=dot-krdp-panel-watch.service", service)
         self.assertIn("PartOf=app-org.kde.krdpserver.service", panel_service)
-        self.assertIn("sport", panel_watch)
-        self.assertIn(":3389", panel_watch)
-        self.assertIn("/usr/local/libexec/remote-panel", panel_watch)
-        self.assertIn("krdp-scale", panel_watch)
-        self.assertIn("krdp-audio", panel_watch)
-        self.assertIn("reap_audio()", panel_watch)
         self.assertIn("scripts/krdp-audio", task)
         self.assertIn("pulseaudio-utils", task)
         self.assertIn("krdp-audio-client", client)
         self.assertIn('ROOT / "config/rdp/krdp-audio-client"', DOT.read_text())
-        self.assertNotIn('scale("activate")', panel_watch)
-        self.assertIn('scale("restore-if-idle")', panel_watch)
         self.assertIn(".local/libexec/krdp-scale prepare", client)
         self.assertIn("BatchMode=yes", client)
-        self.assertIn('TARGET_SCALE = 2.35', scale)
-        self.assertIn('["kscreen-doctor", f"output.{name}.scale.{scale:g}"]', scale)
-        self.assertNotIn(".mode.", scale)
         self.assertIn("Install the KRdp scale-only session manager", task)
         self.assertIn("Remove the retired KRdp physical-display manager", task)
-        self.assertIn('if current:\n            panel("activate")', panel_watch)
-        self.assertNotIn("if current != active", panel_watch)
         self.assertNotIn("+dynamic-resolution", client)
         self.assertIn("+clipboard", client)
         self.assertIn("/cert:tofu", client)
@@ -2519,14 +2492,6 @@ else:
         self.assertIn(
             'expected_hiding = {"autohide", "none"}', DOT.read_text()
         )
-
-    def test_remote_panel_restores_recreated_plasma_panel_ids(self):
-        module = runpy.run_path(str(ROOT / "scripts/remote-panel"))
-        restored = module["restore_states"](
-            [{"id": 149, "hiding": "none"}],
-            [{"id": 74, "hiding": "autohide"}],
-        )
-        self.assertEqual(restored, [{"id": 149, "hiding": "autohide"}])
 
     def test_kubuntu_manages_ghostty_as_a_minimal_shell_frontend(self):
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
@@ -2777,9 +2742,9 @@ else:
             self.assertEqual(shortcuts.read_text(), "[kwin]\nWindow Close=Meta+S,none,Close Window\n")
 
     def test_linux_shell_profile_installs_dot_command(self):
-        source = (ROOT / "bin/dot").resolve()
+        source = (ROOT / "bin/dotfiles").resolve()
         text = DOT.read_text()
-        self.assertIn('ROOT / "bin/dot": Path.home() / ".local/bin/dot"', text)
+        self.assertIn('link_file(ROOT / "bin/dotfiles", bindir / "dotfiles")', text)
         self.assertTrue(source.is_file())
 
     def test_linux_shell_profile_installs_transcribe_command(self):
@@ -3287,7 +3252,7 @@ else:
             )
             rows = menu_log.read_text()
             self.assertIn("exit\tExit", rows)
-            self.assertIn("Close the dot command palette", rows)
+            self.assertIn("Close the dotfiles command palette", rows)
             self.assertIn("--with-nth=2,3", args_log.read_text())
 
     def test_native_plasma_panel_and_application_palette_are_managed(self):
@@ -4222,7 +4187,7 @@ else:
         self.assertIn("tasks/vscode.yml", playbook)
         self.assertIn("tasks/rdp.yml", playbook)
         self.assertIn("tasks/safe-keystroke-paste.yml", playbook)
-        self.assertIn("DovieW/safe-keystroke-paste", safe_paste_installer)
+        self.assertIn("desktop-mods-release", safe_paste_installer)
         self.assertIn("python3-pyqt6", safe_paste_task)
         self.assertIn("dot-safe-keystroke-paste=Meta+Shift+V", shortcuts)
         self.assertIn("dot-safe-keystroke-paste-cancel=Meta+Shift+C", shortcuts)
@@ -4495,7 +4460,7 @@ else:
             copyq_installer.index('"$source_image" --appimage-extract'),
         )
         luna_installer = (ROOT / "scripts/install-luna-ocr").read_text()
-        self.assertIn('temporary_root="$install_root"', luna_installer)
+        self.assertIn("desktop-mods-release", luna_installer)
         self.assertIn('current_link="$app_root/current"', copyq_installer)
         self.assertIn('expected_file="$release_dir/image.sha512"', copyq_installer)
         self.assertIn("sha512sum --check --status", copyq_installer)
@@ -4596,7 +4561,9 @@ else:
         xkb_symbols = (ROOT / "config/xkb/symbols/dotfiles").read_text()
         keyboard_config = (ROOT / "config/kde/.config/kxkbrc").read_text()
         active_capture = (ROOT / "scripts/capture-active-window").read_text()
+        self.assertIn("_linux capture-active-window", active_capture)
         flameshot_capture = (ROOT / "scripts/capture-flameshot").read_text()
+        self.assertIn("_linux capture-flameshot", flameshot_capture)
         config = (ROOT / "config/flameshot/flameshot.ini").read_text()
 
         self.assertIn("dot-screenshotsEnabled=true", kwin)
@@ -4626,16 +4593,8 @@ else:
         self.assertIn("dot-capture-flameshot region", region_service)
         self.assertIn("dot-capture-full-screen", full_service)
         self.assertIn('ROOT / "scripts/capture-full-screen"', cli)
-        self.assertIn("flameshot gui --path", flameshot_capture)
-        self.assertIn("flameshot full --path", flameshot_capture)
-        self.assertIn("QT_QPA_PLATFORM=wayland", flameshot_capture)
-        self.assertIn("wl-copy --foreground --type image/png", flameshot_capture)
         self.assertIn('ROOT / "scripts/capture-flameshot"', cli)
         self.assertIn("dot-capture-active-window", window_service)
-        self.assertIn("spectacle \\", active_capture)
-        self.assertIn("--activewindow", active_capture)
-        self.assertIn("--output", active_capture)
-        self.assertIn("wl-copy --foreground --type image/png", active_capture)
         self.assertIn("ExecStart=/usr/bin/flameshot gui", editor_service)
         self.assertNotIn("--pin", editor_service)
         self.assertIn("RemainAfterExit=yes", probe_service)
@@ -4773,8 +4732,8 @@ else:
         installer = (ROOT / "scripts/install-luna-ocr").read_text()
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         self.assertTrue(profile["features"]["luna_ocr"])
-        self.assertIn("DovieW/luna-ocr", installer)
-        self.assertIn("luna-ocr-linux-x64.sha256", installer)
+        self.assertIn("desktop-mods-release", installer)
+        self.assertIn("--check) action=check", installer)
         self.assertIn('sub.add_parser("luna-ocr")', cli)
         self.assertIn('ROOT / "scripts/install-luna-ocr"', cli)
 

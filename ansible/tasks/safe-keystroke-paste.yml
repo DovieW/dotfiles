@@ -10,13 +10,8 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Install or upgrade Safe Keystroke Paste from its stable channel
+- name: Report optional Desktop Mods availability
   ansible.builtin.command:
-    argv: ["{{ dot_repo }}/scripts/install-safe-keystroke-paste", "--ensure"]
-  register: dot_safe_keystroke_paste_install
-  changed_when: "dot_safe_keystroke_paste_install.stdout.startswith('CHANGED ')"
-
-- name: Verify Safe Keystroke Paste
-  ansible.builtin.command:
-    argv: ["{{ ansible_facts.user_dir }}/.local/bin/skpaste", "--version"]
+    argv: ["{{ dot_repo }}/scripts/desktop-mods-release", "status"]
+  check_mode: false
   changed_when: false

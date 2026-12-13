@@ -8,7 +8,7 @@ the guest display are available in the GUI.
 ## Install or repair the managed host setup
 
 ```sh
-dot apply --profile kubuntu-laptop --tags virtualization
+dotfiles apply --profile kubuntu-laptop --tags virtualization
 ```
 
 Use `kubuntu-desktop` on that profile. The targeted apply installs the packages,
@@ -28,7 +28,7 @@ VNC clipboard channel are configured. Start the VM in Virtual Machine Manager;
 the viewer waits for it if it is not running yet.
 The managed shell and application launchers explicitly use Ubuntu's Python,
 so Homebrew Python on `PATH` cannot hide the packaged GTK/libvirt bindings.
-Repair just these launchers with `dot apply --profile kubuntu-laptop --tags virtualization-launcher`.
+Repair just these launchers with `dotfiles apply --profile kubuntu-laptop --tags virtualization-launcher`.
 
 ## Create a Windows 11 VM
 

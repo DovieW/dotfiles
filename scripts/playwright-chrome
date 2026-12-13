@@ -189,7 +189,7 @@ def read_token(profile, env):
             value = items[0].get_secret().get_text()
             if value and valid_token(value):
                 return value
-    raise Error("Enroll the token for this Chrome profile with dot playwright chrome enroll.")
+    raise Error("Enroll the token for this Chrome profile with dotfiles playwright chrome enroll.")
 
 
 def enroll(profile, env):
@@ -242,7 +242,7 @@ def attach(profile, session, env):
 
 
 def main():
-    cli = argparse.ArgumentParser(prog="dot playwright", description=__doc__)
+    cli = argparse.ArgumentParser(prog="dotfiles playwright", description=__doc__)
     commands = cli.add_subparsers(dest="browser", required=True)
     actions = commands.add_parser("chrome").add_subparsers(dest="action", required=True)
     for action in ("status", "enroll", "attach"):
@@ -269,11 +269,11 @@ def main():
             print("Chrome is ready for background attachment. A token is enrolled in KDE Wallet.")
         return 0
     except Error as exc:
-        print(f"dot playwright: {exc}", file=sys.stderr)
+        print(f"dotfiles playwright: {exc}", file=sys.stderr)
     except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
-        print("dot playwright: Token enrollment or attachment was interrupted.", file=sys.stderr)
+        print("dotfiles playwright: Token enrollment or attachment was interrupted.", file=sys.stderr)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, RuntimeError) as exc:
-        print(f"dot playwright: Could not complete the local Chrome check ({type(exc).__name__}).", file=sys.stderr)
+        print(f"dotfiles playwright: Could not complete the local Chrome check ({type(exc).__name__}).", file=sys.stderr)
     return 1
 
 

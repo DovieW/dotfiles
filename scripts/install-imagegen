@@ -83,7 +83,7 @@ check_install() {
     report_running_versions
     return 0
   fi
-  printf 'imagegen is missing or stale; run dot imagegen install\n' >&2
+  printf 'imagegen is missing or stale; run dotfiles imagegen install\n' >&2
   return 1
 }
 

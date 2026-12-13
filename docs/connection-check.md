@@ -1,6 +1,6 @@
 # Network Quality Test
 
-Apply with `bin/dot apply --profile kubuntu-laptop --tags connection-check`.
+Apply with `bin/dotfiles apply --profile kubuntu-laptop --tags connection-check`.
 KDE profiles install Network Quality Test in the Start menu without pinning it to
 the taskbar. Search for **Network Quality Test**, Wi-Fi, hotspot, speedtest, ping,
 latency, or internet. The launcher includes these search keywords and absolute

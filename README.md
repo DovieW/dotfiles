@@ -25,11 +25,11 @@ full declarative operating system. It manages the everyday details that are
 otherwise easy to forget: packages, shells, Git, editors, terminals, desktop
 behavior, credentials, services, updates, and recovery.
 
-The interface is `dot`, a single cross-platform command with an fzf command
+The interface is `dotfiles`, a single cross-platform command with an fzf command
 palette:
 
 ```console
-$ dot
+$ dotfiles
 
   Apply configuration       Reconcile this machine with its profile
   Update everything         Upgrade every managed stable provider
@@ -42,11 +42,30 @@ $ dot
 You can live in the menu and never memorize a command. Every action remains
 available as a scriptable CLI for automation.
 
+## Commands and desktop extensions
+
+`dotfiles` is the provisioning executable. Use `dotfiles install --profile
+kubuntu-laptop` for bootstrap, `dotfiles profiles` to see environments,
+`dotfiles packages --profile kubuntu-laptop` to inspect the resolved package
+list, and `dotfiles sync --profile kubuntu-laptop` for repository sync.
+`bootstrap`, `package add` and `repos sync` retain their original arguments.
+
+Interactive Bash and Zsh provide `dot` as a shortcut. Other programs can use
+Graphviz's `dot` normally. For a graph from an interactive prompt, use
+`command dot`. Legacy scripts may call `~/repos/dotfiles/bin/dot` explicitly.
+Only link the canonical command into `~/.local/bin`. Open a fresh shell after
+migration. Put optional private shell exports in `~/.config/shell/local.env`
+with owner-only permissions, outside this checkout.
+
+[Desktop Mods](docs/desktop-mods.md) supplies the optional graphical tools
+and AI Customization. Install via `dotfiles mods install`. The OS profile works
+without access to private releases.
+
 ## The shape of the system
 
 ```mermaid
 flowchart LR
-    D["dot CLI<br/>+ fzf palette"] --> P{"profile"}
+    D["dotfiles CLI<br/>+ fzf palette"] --> P{"profile"}
     P --> K["Kubuntu laptop<br/>full runtime support"]
     P --> WP["WSL personal<br/>Ansible"]
     P --> WW["WSL work<br/>Ansible"]
@@ -75,7 +94,7 @@ Build a cross-platform first-login USB only from a clean commit that has been
 pushed to its upstream:
 
 ```bash
-dot bootstrap-media create --device /dev/disk/by-id/usb-VENDOR_MODEL_SERIAL-0:0
+dotfiles bootstrap-media create --device /dev/disk/by-id/usb-VENDOR_MODEL_SERIAL-0:0
 ```
 
 The command re-identifies the removable USB, rejects system disks and mounted
@@ -84,8 +103,8 @@ portable FAT32 partition. The drive contains a checksummed Git bundle and
 Kubuntu, WSL, and Windows launchers. It deliberately contains no credentials,
 vault export, private repository history, or uncommitted files.
 
-Use `dot bootstrap-media refresh --device ...` to update an existing `DOTBOOT`
-drive, or `dot bootstrap-media verify --path /run/media/$USER/DOTBOOT` to verify
+Use `dotfiles bootstrap-media refresh --device ...` to update an existing `DOTBOOT`
+drive, or `dotfiles bootstrap-media verify --path /run/media/$USER/DOTBOOT` to verify
 one without changing it. On a new machine, follow `START-HERE.txt`; the guided
 flow installs Chrome and Bitwarden before requesting GitHub and Bitwarden CLI
 authentication.
@@ -100,19 +119,19 @@ bundle when offline.
 
 ```bash
 git clone https://github.com/DovieW/dotfiles ~/repos/dotfiles
-~/repos/dotfiles/bin/dot bootstrap --profile kubuntu-laptop
+~/repos/dotfiles/bin/dotfiles bootstrap --profile kubuntu-laptop
 ```
 
 Replace `kubuntu-laptop` with `wsl-personal` or `wsl-work` where appropriate.
 Bootstrap checks prerequisites, establishes the device identity, prepares
 credentials, and applies the selected profile. It links the canonical CLI to
-`~/.local/bin/dot`, so every later command is simply:
+`~/.local/bin/dotfiles`, so every later command is simply:
 
 ```bash
-dot
+dotfiles
 ```
 
-For isolated browser work in WSL, use [`dot wsl-browser`](docs/wsl-browser.md).
+For isolated browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
 It finds saved environments by repository, folder, or description and opens
 a visible WSLg Chrome window by default. Use `--invisible` only on request.
 
@@ -123,7 +142,7 @@ repository and say **“Finalize this computer.”** The durable protocol is in
 `devices/<device-id>.yml` lets later installs recognize and restore a finalized
 computer automatically.
 
-Every resumed bootstrap runs `dot preflight --profile ...` checks for hostname
+Every resumed bootstrap runs `dotfiles preflight --profile ...` checks for hostname
 and logical-device drift, free space, interrupted package state, and executable
 application storage. A failed phase writes the sanitized report
 `~/.local/state/dotfiles/bootstrap-support.txt` so diagnostics can be shared
@@ -135,7 +154,7 @@ Use the matching PowerShell entry point:
 
 ```powershell
 git clone https://github.com/DovieW/dotfiles "$HOME\repos\dotfiles"
-& "$HOME\repos\dotfiles\bin\dot.ps1" bootstrap --profile windows-host
+& "$HOME\repos\dotfiles\bin\dotfiles.ps1" bootstrap --profile windows-host
 ```
 
 Windows is deliberately inventory-first. Bootstrap checks Git, Bitwarden CLI,
@@ -154,19 +173,19 @@ git clone https://github.com/DovieW/dotfiles ~/repos/dotfiles
 The no-argument palette is the primary interface:
 
 ```bash
-dot
+dotfiles
 ```
 
 The most useful direct commands are:
 
 ```bash
-dot update                         # upgrade everything managed on this machine
-dot doctor --profile kubuntu-laptop
-dot save                           # fzf review → test → signed commit → push
-dot apply --profile kubuntu-laptop
-dot panel                          # choose a native Plasma taskbar profile
-dot clipboard                     # verify CopyQ history and Emoji Picker
-dot repos sync --profile kubuntu-laptop
+dotfiles update                         # upgrade everything managed on this machine
+dotfiles doctor --profile kubuntu-laptop
+dotfiles save                           # fzf review → test → signed commit → push
+dotfiles apply --profile kubuntu-laptop
+dotfiles panel                          # choose a native Plasma taskbar profile
+dotfiles clipboard                     # verify CopyQ history and Emoji Picker
+dotfiles repos sync --profile kubuntu-laptop
 ```
 
 ### Virtual machines
@@ -174,7 +193,7 @@ dot repos sync --profile kubuntu-laptop
 Kubuntu profiles install KVM/QEMU, libvirt, and **Virtual Machine Manager**.
 Use the GUI to create and operate VMs; see [Windows VM setup](docs/virtual-machines.md)
 for installation, resource defaults, firmware, TPM, and guest drivers.
-Apply just the host setup with `dot apply --profile kubuntu-laptop --tags virtualization`.
+Apply just the host setup with `dotfiles apply --profile kubuntu-laptop --tags virtualization`.
 
 ### CodexBar
 
@@ -183,8 +202,8 @@ from checksum-verified Linux releases. Open **CodexBar** from the Plasma launche
 to see usage for your existing Codex login. The app starts in the background at
 login by default and preserves the login startup choice from Settings.
 
-Apply only CodexBar with `dot apply --profile kubuntu-laptop --tags codexbar`
-or use `kubuntu-desktop` on a desktop. `dot update --apps` includes both components.
+Apply only CodexBar with `dotfiles apply --profile kubuntu-laptop --tags codexbar`
+or use `kubuntu-desktop` on a desktop. `dotfiles update --apps` includes both components.
 If an update reports a running copy with replaced code, quit CodexBar from its
 tray menu and reopen it to load the update.
 
@@ -197,14 +216,14 @@ GitHub CLI is included in the profile; sign in with `gh auth login` using an
 account with repository access. No API credentials are stored in dotfiles.
 
 ```bash
-dot imagegen install
-dot imagegen update
-dot imagegen check
+dotfiles imagegen install
+dotfiles imagegen update
+dotfiles imagegen check
 imagegen
 imagegen schema --json
 ```
 
-`dot update` updates imagegen with the other shell applications; `dot doctor`
+`dotfiles update` updates imagegen with the other shell applications; `dotfiles doctor`
 checks its release checksum and executable version. Set `IMAGEGEN_VERSION=0.2.1`
 to pin a release. Linux x86-64 and WSL use the standalone executable without
 Node.js or Bun. Managed releases live under
@@ -219,8 +238,8 @@ system-wallet entries or environment.
 The Linux shell profile installs
 [`transcribe`](https://github.com/DovieW/transcribe-cli), the standalone public
 TypeScript/OpenTUI application for Linux and WSL. Dotfiles downloads the latest published,
-checksum-verified GitHub release on install and update (`dot transcribe update`
-or `dot update`). Set `TRANSCRIBE_VERSION` to explicitly pin a release; running it needs neither Node nor Bun. Use the
+checksum-verified GitHub release on install and update (`dotfiles transcribe update`
+or `dotfiles update`). Set `TRANSCRIBE_VERSION` to explicitly pin a release; running it needs neither Node nor Bun. Use the
 action launcher without arguments or its clean scriptable interface:
 
 ```bash
@@ -311,15 +330,15 @@ recent history stays local while portable preferences and favorites live in
 Every action is available under the **Clipboard and Emoji** fzf menu or directly:
 
 ```bash
-dot clipboard history
-dot clipboard emoji
-dot clipboard status
-dot clipboard update
+dotfiles clipboard history
+dotfiles clipboard emoji
+dotfiles clipboard status
+dotfiles clipboard update
 ```
 
 ### Four taskbars, one source of truth
 
-`dot panel` switches among four built-in Plasma layouts without installing a
+`dotfiles panel` switches among four built-in Plasma layouts without installing a
 dock, theme bundle, or third-party widget:
 
 - **Windows Classic** — the default full-width 40px taskbar with stable icon positions
@@ -335,19 +354,19 @@ running windows appear only on their own virtual desktop. Ghostty is the narrow
 exception: its KWin rule makes it available on every desktop. An expanding
 spacer keeps the tray and 12-hour clock at the right edge.
 
-The selected profile is host-local and survives a normal `dot apply`. Use
-`dot panel list`, `dot panel status`, or `dot panel use NAME` for scripting.
-After dragging pinned apps or changing System Tray entries, `dot panel save`
+The selected profile is host-local and survives a normal `dotfiles apply`. Use
+`dotfiles panel list`, `dotfiles panel status`, or `dotfiles panel use NAME` for scripting.
+After dragging pinned apps or changing System Tray entries, `dotfiles panel save`
 captures the pinned order plus the tray's **Always shown**, **Shown when
 relevant**, and **Always hidden** policy, validates it, and commits and pushes
 the manifest.
 Every switch records a recovery snapshot and prints its rollback ID. Normally,
-switch back visually with `dot panel use windows-classic`; the snapshot remains
+switch back visually with `dotfiles panel use windows-classic`; the snapshot remains
 available for deeper recovery.
 
 ### Update without babysitting providers
 
-`dot update` coordinates the native stable channels for:
+`dotfiles update` coordinates the native stable channels for:
 
 - APT and curated external Debian packages
 - Homebrew and exception-only Snap packages
@@ -355,7 +374,7 @@ available for deeper recovery.
 - Codex and Vite+
 - Neovim plugins and curated Mason tools
 
-Use `dot update --check` for a read-only report, or `--system` / `--apps` to
+Use `dotfiles update --check` for a read-only report, or `--system` / `--apps` to
 limit the scope. The Kubuntu profile is inferred on this laptop; explicit
 profiles remain available for multi-profile machines such as WSL.
 
@@ -374,13 +393,13 @@ Checking 6 providers in parallel; results appear as they finish.
 
 ### Capture a setting you just changed
 
-`dot save` turns desktop customization into a short, reviewable workflow. It
+`dotfiles save` turns desktop customization into a short, reviewable workflow. It
 finds changed managed files, previews them with Delta, supports multi-select,
 runs validation, creates a signed commit, and pushes it.
 
 ```bash
-dot save
-dot save spectacle   # limit the picker to Spectacle and its shortcuts
+dotfiles save
+dotfiles save spectacle   # limit the picker to Spectacle and its shortcuts
 ```
 
 KDE changes are protected by three-way drift detection. Dotfiles will stop
@@ -389,7 +408,7 @@ instead of overwriting a setting changed both locally and in the repository.
 ### Diagnose before guessing
 
 ```bash
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 Doctor checks the package providers, shell, Git identity and signing, SSH-agent
@@ -424,13 +443,13 @@ Bitwarden’s SSH agent; WSL and Termux receive permission-locked key files duri
 explicit setup.
 
 Bitwarden session tokens stay in-process and are never exported or persisted.
-`dot` leaves the CLI login intact by default; set
+`dotfiles` leaves the CLI login intact by default; set
 `DOTFILES_BW_LOCK_AFTER_USE=1` to explicitly lock a vault session opened by
-`dot` after the command finishes. A caller-supplied `BW_SESSION` remains under
+`dotfiles` after the command finishes. A caller-supplied `BW_SESSION` remains under
 the caller's control.
 
 Each new process may still request the master password because `BW_SESSION` is
-not persisted. If cached CLI crypto state is stale, `dot` offers one explicit
+not persisted. If cached CLI crypto state is stale, `dotfiles` offers one explicit
 logout/login recovery.
 
 Private keys, tokens, environment files, Bitwarden data, and proprietary
@@ -448,7 +467,7 @@ vscode-workspaces. The Personal vault is also cloned everywhere except
 To create the private bootstrap note on a new vault:
 
 ```bash
-dot secrets initialize \
+dotfiles secrets initialize \
   --draft ~/.config/dotfiles/bootstrap-draft.json
 ```
 
@@ -461,7 +480,7 @@ The command refuses to overwrite an existing `dotfiles/bootstrap-v1` item.
   `fullbash` switches back to the complete environment.
 - `clip` and `cclip` provide Windows-style clipboard commands everywhere.
 - FZF shares one visual language across the shell, Git, PowerShell, Neovim,
-  and `dot`, while each picker keeps a context-specific preview.
+  and `dotfiles`, while each picker keeps a context-specific preview.
 - The Plasma desktop behaves like a carefully edited version of Windows:
   familiar Meta shortcuts, immediate auto-hide panel, task view, window rules,
   custom gestures, Windows fonts, and a minimal leaves lock screen.
@@ -472,7 +491,7 @@ The command refuses to overwrite an existing `dotfiles/bootstrap-v1` item.
 ## Repository map
 
 ```text
-bin/          dot CLI and PowerShell adapter
+bin/          dotfiles CLI and PowerShell adapter
 profiles/     profile inheritance, features, and package selections
 packages/     canonical package and release-channel manifests
 ansible/      Kubuntu and WSL convergence

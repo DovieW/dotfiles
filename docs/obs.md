@@ -73,7 +73,7 @@ Ansible seeds both profiles without replacing later GUI changes. To seed just
 the compact profile from a KDE session:
 
 ```sh
-bin/dot apply --profile kubuntu-laptop --tags obs-small
+bin/dotfiles apply --profile kubuntu-laptop --tags obs-small
 ```
 
 This records a small file directly; it does not schedule post-recording

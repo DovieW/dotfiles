@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class DolphinPlacesTests(unittest.TestCase):
     def setUp(self):
-        self.module = runpy.run_path(str(ROOT / "bin/dot"))
+        self.module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "data/user-places.xbel"

@@ -13,9 +13,9 @@ profiles.
 ## Apply and update
 
 ```bash
-dot apply --profile kubuntu-laptop --tags docker
-dot update --profile kubuntu-laptop
-dot doctor --profile kubuntu-laptop
+dotfiles apply --profile kubuntu-laptop --tags docker
+dotfiles update --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
 Substitute `wsl-personal` or `wsl-work` when inside that distribution. Apply

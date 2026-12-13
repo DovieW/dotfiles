@@ -7,10 +7,10 @@ validates the repository signing-key fingerprint, installs the latest stable
 package, and enables the `tailscaled` system service.
 On KDE, the same profile starts `tailscale systray` after Plasma's panel so
 status and controls remain available from the system tray after every login.
-After system or Tailscale package updates, `dot` checks the active tray's
+After system or Tailscale package updates, `dotfiles` checks the active tray's
 executable and restarts it if it is still running the replaced binary. This
 does not start a tray in a headless session or change exit-node preferences.
-Updates performed outside `dot` still require a tray restart or a new login.
+Updates performed outside `dotfiles` still require a tray restart or a new login.
 The role grants the signed-in Linux user local operator access, which lets the
 tray control this node without granting general administrator privileges.
 
@@ -26,7 +26,7 @@ because running both can nest encrypted traffic and prevent WSL connectivity.
 Apply the Kubuntu role:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags tailscale
+dotfiles apply --profile kubuntu-laptop --tags tailscale
 ```
 
 The package and daemon are reproducible, but tailnet membership is deliberately
@@ -48,10 +48,10 @@ Verify the result:
 ```bash
 tailscale status
 tailscale ip
-dot doctor --profile kubuntu-laptop
+dotfiles doctor --profile kubuntu-laptop
 ```
 
-Normal `dot update --profile kubuntu-laptop` runs keep the package on the
+Normal `dotfiles update --profile kubuntu-laptop` runs keep the package on the
 latest stable repository candidate without changing enrollment or tailnet
 options.
 
@@ -62,7 +62,7 @@ stored in the Bitwarden secure note `dotfiles/tailscale-oauth`. Store or rotate
 it interactively:
 
 ```bash
-dot secrets tailscale-oauth
+dotfiles secrets tailscale-oauth
 ```
 
 The resulting one-hour access token exists only in the explicit homelab

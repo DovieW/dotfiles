@@ -34,7 +34,7 @@ if LC_ALL=C tr -d '\000\r' <"$rdp_file" |
   grep -Eaiq '^gatewayaccesstoken:s:.+$'; then
   remmina_helper="${DOT_REMMINA_F5_HELPER:-$HOME/.local/bin/dot-remmina-f5}"
   if [[ ! -x "$remmina_helper" ]]; then
-    message="The managed Remmina launcher is missing. Run: dot apply --profile kubuntu-laptop --tags rdp"
+    message="The managed Remmina launcher is missing. Run: dotfiles apply --profile kubuntu-laptop --tags rdp"
     echo "dot-rdp: $message" >&2
     command -v notify-send >/dev/null 2>&1 &&
       notify-send --app-name=Dotfiles "Remote Desktop needs repair" "$message"
@@ -52,7 +52,7 @@ for candidate in sdl-freerdp sdl-freerdp3; do
 done
 
 if [[ -z "$client" ]]; then
-  message="FreeRDP's SDL client is missing. Run: dot apply --profile kubuntu-laptop --tags rdp"
+  message="FreeRDP's SDL client is missing. Run: dotfiles apply --profile kubuntu-laptop --tags rdp"
   echo "dot-rdp: $message" >&2
   command -v notify-send >/dev/null 2>&1 &&
     notify-send --app-name=Dotfiles "Remote Desktop is not installed" "$message"

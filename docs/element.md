@@ -4,7 +4,7 @@ The Kubuntu laptop profile (and desktop profile through inheritance) installs
 Element Desktop from its official stable APT repository. Apply only this app with:
 
 ```sh
-bin/dot apply --profile kubuntu-laptop --tags element
+bin/dotfiles apply --profile kubuntu-laptop --tags element
 ```
 
 Use `--check` to preview repository configuration without installing or restarting

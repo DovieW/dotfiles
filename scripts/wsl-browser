@@ -425,7 +425,7 @@ def nonempty(value):
 
 
 def parser():
-    cli = argparse.ArgumentParser(prog="dot wsl-browser", description=__doc__)
+    cli = argparse.ArgumentParser(prog="dotfiles wsl-browser", description=__doc__)
     actions = cli.add_subparsers(dest="action", required=True)
     search = actions.add_parser("find", help="search environments by path, repo, or description")
     search.add_argument("--here", action="store_true", help="match this folder and its Git repo")
@@ -488,12 +488,12 @@ def main():
             else:
                 operate(db, args)
     except (Error, OSError, ValueError, sqlite3.Error) as exc:
-        print(f"dot wsl-browser: {exc}", file=sys.stderr)
+        print(f"dotfiles wsl-browser: {exc}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as exc:
         if exc.output:
             print(exc.output.strip(), file=sys.stderr)
-        print(f"dot wsl-browser: Chrome DevTools failed (exit {exc.returncode}).", file=sys.stderr)
+        print(f"dotfiles wsl-browser: Chrome DevTools failed (exit {exc.returncode}).", file=sys.stderr)
         return 1
     return 0
 

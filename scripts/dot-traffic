@@ -1,12 +1,8 @@
 #!/usr/bin/python3
 """Local byte counts by physical interface, NetworkManager profile and application."""
 
-import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
 from contextlib import closing
-import csv
-import datetime as dt
-import json
 import logging
 import os
 from pathlib import Path
@@ -16,8 +12,6 @@ import sqlite3
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
 
 DB = Path('/var/lib/dot-traffic/traffic.sqlite3')
 NET = Path('/sys/class/net')
@@ -332,269 +326,16 @@ def watch():
             recorder.sample(capture=False)
 
 
-def date_arg(value):
-    try:
-        return dt.date.fromisoformat(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError('expected a date in YYYY-MM-DD format') from exc
-
-
-def period_at(bucket, grouping):
-    if grouping == 'total':
-        return 'total'
-    stamp = dt.datetime.fromtimestamp(bucket).astimezone()
-    if grouping == 'day':
-        return stamp.date().isoformat()
-    return stamp.isoformat(timespec='minutes')
-
-
-def summary(database, since, before, network, grouping):
-    range_filter = (dt.datetime.combine(since, dt.time.min).timestamp(),
-                    dt.datetime.combine(before, dt.time.min).timestamp())
-    profiles = dict(database.execute('SELECT uuid, name FROM profiles'))
-    groups = {}
-    sources = {'link': 'rx, tx, first, last, seconds, resets', 'app': 'rx, tx, name'}
-    if database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capture'").fetchone():
-        sources['capture'] = 'first, last, frames, tcp_rx, tcp_tx, udp_rx, udp_tx, other_rx, other_tx'
-    for table, fields in sources.items():
-        for bucket, uuid, interface, *values in database.execute(
-                f'SELECT bucket, network, iface, {fields} FROM {table} WHERE bucket>=? AND bucket<?',
-                range_filter):
-            label = profiles.get(uuid, 'Unassigned network')
-            if network is not None and network not in (uuid, label):
-                continue
-            if grouping == 'hour':
-                bucket -= bucket % 3600
-            period = period_at(bucket, grouping)
-            group = groups.setdefault((period, uuid, interface), {
-                'period': period, 'network': label, 'profile_uuid': uuid or None, 'interface': interface,
-                'rx_bytes': 0, 'tx_bytes': 0, 'observed_seconds': 0, 'counter_resets': 0,
-                'first_observed': None, 'last_observed': None, 'apps': {}, 'capture': None,
-            })
-            if table == 'app':
-                rx, tx, name = values
-                totals = group['apps'].setdefault(name, {'app': name, 'rx_bytes': 0, 'tx_bytes': 0})
-                totals['rx_bytes'] += rx
-                totals['tx_bytes'] += tx
-            elif table == 'link':
-                rx, tx, first, last, seconds, resets = values
-                group['first_observed'] = min(group['first_observed'] or first, first)
-                group['last_observed'] = max(group['last_observed'] or last, last)
-                group['observed_seconds'] += seconds
-                group['counter_resets'] += resets
-                group['rx_bytes'] += rx
-                group['tx_bytes'] += tx
-            else:
-                first, last, frames, *counts = values
-                if group['capture'] is None:
-                    group['capture'] = {
-                        'first_sample': first, 'last_sample': last, 'frames': 0,
-                        'unidentified': {kind: {'rx_bytes': 0, 'tx_bytes': 0} for kind in UNKNOWN_TYPES},
-                    }
-                capture = group['capture']
-                capture['first_sample'] = min(capture['first_sample'], first)
-                capture['last_sample'] = max(capture['last_sample'], last)
-                capture['frames'] += frames
-                for index, kind in enumerate(UNKNOWN_TYPES):
-                    capture['unidentified'][kind]['rx_bytes'] += counts[2 * index]
-                    capture['unidentified'][kind]['tx_bytes'] += counts[2 * index + 1]
-
-    for group in groups.values():
-        group['apps'] = sorted(group['apps'].values(), key=lambda a: -a['rx_bytes'] - a['tx_bytes'])
-        capture = group['capture']
-        for direction in ('rx', 'tx'):
-            key = f'{direction}_bytes'
-            measured = sum(app[key] for app in group['apps'])
-            delta = group[key] - measured
-            group[f'{direction}_unattributed_bytes'] = max(0, delta)
-            group[f'{direction}_app_excess_bytes'] = max(0, -delta)
-            if capture is not None:
-                unnamed = sum(counters[key] for counters in capture['unidentified'].values())
-                capture[f'{direction}_remaining_difference_bytes'] = delta - unnamed
-        if capture is not None:
-            for field in ('first_sample', 'last_sample'):
-                capture[field] = dt.datetime.fromtimestamp(capture[field]).astimezone().isoformat(timespec='seconds')
-        for field in ('first_observed', 'last_observed'):
-            if (stamp := group[field]) is not None:
-                group[field] = dt.datetime.fromtimestamp(stamp).astimezone().isoformat(timespec='seconds')
-        group['observed_seconds'] = round(group['observed_seconds'], 1)
-    return [groups[key] for key in sorted(groups)]
-
-
-def activitywatch_activity(since, before, include_sites=True):
-    opener = build_opener(ProxyHandler({}))
-    base = 'http://127.0.0.1:5600/api/0'
-
-    def request(path, payload=None):
-        data = json.dumps(payload).encode() if payload is not None else None
-        with opener.open(Request(base + path, data, {'Content-Type': 'application/json'}),
-                         timeout=5) as response:
-            return json.load(response)
-
-    buckets = request('/buckets')
-    host = os.uname().nodename
-    window, afk = (f'aw-watcher-{kind}_{host}' for kind in ('window', 'afk'))
-    if window not in buckets or afk not in buckets:
-        raise ValueError('ActivityWatch app and idle buckets are unavailable for this computer')
-    start, end = (dt.datetime.combine(day, dt.time.min).astimezone().isoformat()
-                  for day in (since, before))
-    query = [
-        f'windows = query_bucket({json.dumps(window)});',
-        f'idle = query_bucket({json.dumps(afk)});',
-        'active = filter_keyvals(idle, "status", ["not-afk"]);',
-        'apps = filter_period_intersect(windows, active);',
-    ]
-    browser = f'aw-watcher-web-chrome_{host}'
-    sites_available = include_sites and browser in buckets
-    if sites_available:
-        query.extend([
-            f'tabs = query_bucket({json.dumps(browser)});',
-            'tabs = exclude_keyvals(tabs, "incognito", [true]);',
-            'chrome = filter_keyvals(apps, "app", ["google-chrome", "google-chrome-stable", "chrome"]);',
-            'sites = filter_period_intersect(tabs, chrome);',
-            'RETURN = {"apps": apps, "sites": sites};',
-        ])
-    else:
-        query.append('RETURN = {"apps": apps};')
-    result, = request('/query/', {
-        'timeperiods': [f'{start}/{end}'],
-        'query': query,
-    })
-    apps = event_intervals(result['apps'], lambda data: data.get('app'))
-    sites = event_intervals(result['sites'], browser_domain) if sites_available else None
-    return apps, sites
-
-
-def browser_domain(data):
-    if data.get('incognito'):
-        return None
-    try:
-        url = urlsplit(data.get('url') or '')
-        if url.scheme in ('http', 'https'):
-            return url.hostname
-    except ValueError:
-        return None
-
-
-def event_intervals(events, label_for):
-    for event in events:
-        if label := label_for(event['data']):
-            start = dt.datetime.fromisoformat(event['timestamp']).timestamp()
-            yield start, start + event['duration'], label
-
-
-def site_activity(path):
-    columns = ('Website Domain', 'Visit Start Time', 'Visit End Time')
-    with path.open(encoding='utf-8-sig', newline='') as source:
-        reader = csv.DictReader(source)
-        if not set(columns).issubset(reader.fieldnames or ()):
-            raise ValueError('expected a timestamped HoursWatch CSV export')
-        for row in reader:
-            site, start, end = (row[column] for column in columns)
-            if not site or not start or not end:
-                raise ValueError(f'invalid HoursWatch record on CSV line {reader.line_num}')
-            yield (dt.datetime.fromisoformat(start).timestamp(),
-                   dt.datetime.fromisoformat(end).timestamp(), site)
-
-
-def activity_totals(rows, activity):
-    periods = {row['period'] for row in rows}
-    totals = defaultdict(Counter)
-    for start, end, label in activity:
-        while start < end:
-            bucket = bucket_at(start)
-            stop = min(end, bucket + BUCKET_SECONDS)
-            period = period_at(bucket, '15min')
-            if period in periods:
-                totals[period][label] += stop - start
-            start = stop
-    return totals
-
-
-def report(args):
-    today = dt.date.today()
-    since = args.since or today - dt.timedelta(days=29)
-    before = args.before or today + dt.timedelta(days=1)
-    if since >= before:
-        raise ValueError('--before must be later than --since')
-    with closing(sqlite3.connect(DB.as_uri() + '?mode=ro', uri=True)) as database:
-        rows = summary(database, since, before, args.network, args.by)
-    activity = {}
-    site_source = None
-    if args.with_activity:
-        apps, sites = activitywatch_activity(since, before, include_sites=not args.site_usage)
-        activity['foreground_apps'] = activity_totals(rows, apps)
-        if sites is not None:
-            activity['foreground_sites'] = activity_totals(rows, sites)
-            site_source = 'activitywatch_chrome'
-    if args.site_usage:
-        activity['foreground_sites'] = activity_totals(rows, site_activity(args.site_usage))
-        site_source = 'hourswatch_csv'
-    for row in rows:
-        for field, totals in activity.items():
-            row[field] = [{'name': name, 'active_seconds': round(seconds, 1)}
-                          for name, seconds in totals[row['period']].most_common()]
-    if args.json:
-        print(json.dumps({'since': since.isoformat(), 'before': before.isoformat(),
-                          'group_by': args.by, 'site_activity_source': site_source,
-                          'rows': rows}, indent=2))
-        return
-    if args.with_activity and site_source is None:
-        print('ActivityWatch Chrome website history is unavailable.')
-    if not rows:
-        print('No traffic observations match the requested dates and network.')
-    for row in rows:
-        print(f"{row['period']}  {row['network']!r}  {row['interface']}  "
-              f"{row['rx_bytes'] / 1e9:.3f} GB down  {row['tx_bytes'] / 1e9:.3f} GB up")
-        for app in row['apps'][:args.top]:
-            print(f"  {app['app']:<26} {app['rx_bytes'] / 1e6:>9.2f} MB down  "
-                  f"{app['tx_bytes'] / 1e6:>9.2f} MB up")
-        down, up = (row[f'{d}_unattributed_bytes'] / 1e6 for d in ('rx', 'tx'))
-        print(f'  Unattributed               {down:9.2f} MB down  {up:9.2f} MB up')
-        if (capture := row['capture']) is not None:
-            for kind, counters in capture['unidentified'].items():
-                if counters['rx_bytes'] or counters['tx_bytes']:
-                    label = f'Captured, no app ({kind.upper()})'
-                    print(f"    {label:<24} {counters['rx_bytes'] / 1e6:9.2f} MB down  "
-                          f"{counters['tx_bytes'] / 1e6:9.2f} MB up")
-            down, up = (capture[f'{d}_remaining_difference_bytes'] / 1e6 for d in ('rx', 'tx'))
-            print(f'    Adapter minus capture    {down:9.2f} MB down  {up:9.2f} MB up')
-        elif row['profile_uuid'] and (down or up):
-            print('    No capture breakdown for this period.')
-        if row['rx_app_excess_bytes'] or row['tx_app_excess_bytes']:
-            print('  App and adapter counters differ. See --json for app bytes above the adapter count.')
-        if row['counter_resets']:
-            print(f"  Counter discontinuities: {row['counter_resets']}")
-        for field, label in (('foreground_apps', 'Foreground apps in this time window'),
-                             ('foreground_sites', 'Foreground sites in this time window')):
-            if field in row:
-                items = (f"{item['name']} {item['active_seconds'] / 60:.1f} min"
-                         for item in row[field][:args.top])
-                print(f"  {label}: {', '.join(items) or 'no observations'}")
-
-
 def main():
     if sys.argv[1:] == ['watch']:
         watch()
         return
-    parser = argparse.ArgumentParser(description='Report locally recorded network and app usage.')
-    parser.add_argument('--network', help='NetworkManager connection name or UUID')
-    parser.add_argument('--since', type=date_arg, help='Inclusive local calendar date, default last 30 days')
-    parser.add_argument('--before', type=date_arg, help='Exclusive local calendar date, default tomorrow')
-    parser.add_argument('--by', choices=('total', 'day', 'hour', '15min'), default='total')
-    parser.add_argument('--top', type=int, default=10, help='App rows per group in text output')
-    parser.add_argument('--json', action='store_true', help='Include all app rows and coverage fields')
-    parser.add_argument('--with-activity', action='store_true', help='Include local ActivityWatch app and Chrome domain time')
-    parser.add_argument('--site-usage', type=Path, help='Include site time from a local HoursWatch CSV export')
-    args = parser.parse_args()
-    if args.top < 0:
-        parser.error('--top must be nonnegative')
-    if (args.with_activity or args.site_usage) and args.by != '15min':
-        parser.error('activity correlation requires --by 15min')
-    try:
-        report(args)
-    except (sqlite3.Error, ValueError, OSError) as exc:
-        parser.exit(1, f'dot-traffic: {exc}\n')
+    if os.geteuid() == 0:
+        raise SystemExit("Run 'mods traffic report' as the desktop user.")
+    launcher = Path.home() / ".local/lib/desktop-mods/current/mods"
+    if not launcher.is_file():
+        raise SystemExit("Install Desktop Mods with 'dotfiles mods install'.")
+    os.execv(launcher, [str(launcher), "_linux", "dot-traffic", *sys.argv[1:]])
 
 
 if __name__ == '__main__':

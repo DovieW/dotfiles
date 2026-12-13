@@ -14,7 +14,7 @@ installed for remote login after a reboot.
 
 The managed desktop uses an **X11 SDDM greeter** so NoMachine can capture the
 login screen. The user session selected at SDDM remains **Plasma Wayland**.
-Apply `dot apply --profile kubuntu-desktop --tags nomachine` and reboot the
+Apply `dotfiles apply --profile kubuntu-desktop --tags nomachine` and reboot the
 desktop after the first greeter setup; the display-server change takes effect
 only when SDDM starts again. The launcher refuses to open NoMachine while the
 Wayland greeter is still running, because that combination repeatedly resets
@@ -23,8 +23,8 @@ the connection.
 Apply and inspect the managed server with:
 
 ```bash
-dot apply --profile kubuntu-desktop --tags krdp
-dot doctor --profile kubuntu-desktop
+dotfiles apply --profile kubuntu-desktop --tags krdp
+dotfiles doctor --profile kubuntu-desktop
 ```
 
 The server is bound to the active Tailscale IPv4 address on TCP 3389. UFW also

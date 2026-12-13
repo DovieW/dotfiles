@@ -168,7 +168,7 @@ if not source.is_file():
 if shutil.which("remmina") is None:
     fail(
         "Remmina is not installed; run "
-        "`dot apply --profile kubuntu-laptop --tags rdp`"
+        "`dotfiles apply --profile kubuntu-laptop --tags rdp`"
     )
 
 resolution_width, resolution_height, desktop_scale, device_scale = local_display()
@@ -182,7 +182,7 @@ preferences_helper = Path(
 if not preferences_helper.is_file():
     fail(
         "the managed Remmina preferences helper is missing; run "
-        "`dot apply --profile kubuntu-laptop --tags rdp`"
+        "`dotfiles apply --profile kubuntu-laptop --tags rdp`"
     )
 preferences = subprocess.run(
     [

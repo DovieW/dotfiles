@@ -1,7 +1,7 @@
 # Windows-style touchpad gestures for Plasma Wayland.
 #
 # Recovery: hold Backspace+Space+Enter for two seconds to suspend
-# InputActions until this file is reloaded, or run `dot gestures disable`.
+# InputActions until this file is reloaded, or run `dotfiles gestures disable`.
 autoreload: true
 emergency_combination: [backspace, enter, space]
 

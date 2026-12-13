@@ -55,9 +55,9 @@ switch ($Command) {
         }
         Write-Host 'Chrome and Bitwarden are installed. Sign in to Bitwarden Desktop and enable its SSH agent.'
         Read-Host 'Press Enter to provision this device identity and repositories'
-        & python (Join-Path $Root 'bin\dot') secrets sync --profile $ProfileName
+        & python (Join-Path $Root 'bin\dotfiles') secrets sync --profile $ProfileName
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        & python (Join-Path $Root 'bin\dot') repos sync --profile $ProfileName
+        & python (Join-Path $Root 'bin\dotfiles') repos sync --profile $ProfileName
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         Write-Host "Windows bootstrap completed for $ProfileName. Normal application management remains inventory-only."
     }
@@ -75,7 +75,7 @@ switch ($Command) {
         if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
             throw "The '$Command' workflow currently requires Python. Install it manually or run from WSL."
         }
-        & python (Join-Path $Root 'bin\dot') $Command @Remaining
+        & python (Join-Path $Root 'bin\dotfiles') $Command @Remaining
         exit $LASTEXITCODE
     }
 }

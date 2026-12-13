@@ -91,7 +91,7 @@
       - "'/dev/zram0' in dot_memory_swaps.stdout"
     fail_msg: >-
       The memory policy was installed, but /dev/zram0 is not active. Reboot and
-      rerun dot doctor if the running kernel could not create it immediately.
+      rerun dotfiles doctor if the running kernel could not create it immediately.
   when: not ansible_check_mode
 
 - name: Explain memory-policy check mode

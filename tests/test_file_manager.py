@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FileManagerTests(unittest.TestCase):
     def test_clipboard_apply_restores_loaded_screenshot_key_dispatch(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         apply = module["apply_direct"]
         for script_name in ("dot-screenshots", "dot-screenshots-runtime", None):
             with self.subTest(script_name=script_name), tempfile.TemporaryDirectory() as directory:
@@ -60,7 +60,7 @@ class FileManagerTests(unittest.TestCase):
                     screenshot_sync.assert_not_called()
 
     def test_first_full_apply_installs_and_runs_dolphin_before_activating_its_shortcut(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         apply = module["apply_direct"]
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
@@ -125,7 +125,7 @@ class FileManagerTests(unittest.TestCase):
             self.assertNotEqual(activations[0], "dolphin")
 
     def test_clipboard_shortcuts_do_not_require_desktop_scripts(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         sync = module["sync_managed_kglobal_shortcuts"]
         activate = mock.Mock()
         with mock.patch.dict(sync.__globals__, {"activate_kglobal_shortcuts": activate, "command_exists": lambda _: True}):
@@ -143,7 +143,7 @@ class FileManagerTests(unittest.TestCase):
         "KDE and XDG tools are required for native preference testing",
     )
     def test_targeted_apply_preserves_other_settings_and_is_repeatable(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         configure = module["configure_dolphin_file_manager"]
         native_run = module["run"]
         with tempfile.TemporaryDirectory() as directory:
@@ -230,7 +230,7 @@ class FileManagerTests(unittest.TestCase):
                 self.assertEqual((config / name).read_text(), fixtures[name])
 
     def test_file_manager_tag_does_not_apply_full_kde_configuration(self):
-        module = runpy.run_path(str(ROOT / "bin/dot"))
+        module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         apply = module["apply_direct"]
         configure = mock.Mock(return_value=3)
         with (

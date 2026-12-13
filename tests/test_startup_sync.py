@@ -40,12 +40,12 @@ class StartupSyncTests(unittest.TestCase):
         (self.writer / "settings.txt").write_text("original\n")
         (self.writer / "notes.txt").write_text("notes\n")
         (self.writer / "bin").mkdir()
-        (self.writer / "bin/dot").write_bytes((ROOT / "bin/dot").read_bytes())
+        (self.writer / "bin/dotfiles").write_bytes((ROOT / "bin/dotfiles").read_bytes())
         self.commit(self.writer)
         self.git(self.writer, "remote", "add", "origin", str(self.remote))
         self.git(self.writer, "push", "-u", "origin", "master")
         self.git(base, "clone", str(self.remote), str(self.checkout))
-        self.module = runpy.run_path(str(ROOT / "bin/dot"))
+        self.module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         self.update = self.module["update_dotfiles_before_run"]
         patch = mock.patch.dict(self.update.__globals__, {"ROOT": self.checkout})
         patch.start()
@@ -158,9 +158,9 @@ class StartupSyncTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 3)
 
     def test_successful_pull_executes_new_cli_with_same_arguments(self):
-        self.publish("bin/dot", "import json, os, sys\nprint(json.dumps([sys.argv[1:], os.environ.get('DOTFILES_STARTUP_CHECKED')]))\n")
+        self.publish("bin/dotfiles", "import json, os, sys\nprint(json.dumps([sys.argv[1:], os.environ.get('DOTFILES_STARTUP_CHECKED')]))\n")
         result = subprocess.run(
-            [sys.executable, str(self.checkout / "bin/dot"), "new-command", "--some-option", "two words"],
+            [sys.executable, str(self.checkout / "bin/dotfiles"), "new-command", "--some-option", "two words"],
             env=self.environment, text=True, capture_output=True, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -176,7 +176,7 @@ class StartupSyncTests(unittest.TestCase):
         output = io.StringIO()
         with (
             mock.patch.dict(main.__globals__, {"build_parser": lambda: parser}),
-            mock.patch("sys.argv", ["dot", "some-command"]),
+            mock.patch("sys.argv", ["dotfiles", "some-command"]),
             contextlib.redirect_stderr(output),
         ):
             self.assertEqual(main(), 0)
@@ -190,12 +190,12 @@ class StartupSyncTests(unittest.TestCase):
         parser.parse_args.return_value = argparse.Namespace(func=action)
         update = mock.Mock(return_value=False)
         with mock.patch.dict(main.__globals__, {"build_parser": lambda: parser, "update_dotfiles_before_run": update}):
-            with mock.patch("sys.argv", ["dot", "some-command"]):
+            with mock.patch("sys.argv", ["dotfiles", "some-command"]):
                 self.assertEqual(main(), 0)
                 self.assertEqual(main(), 0)
             self.assertEqual(update.call_count, 1)
             os.environ.pop("DOTFILES_STARTUP_CHECKED")
-            with mock.patch("sys.argv", ["dot", "--help"]):
+            with mock.patch("sys.argv", ["dotfiles", "--help"]):
                 self.assertEqual(main(), 0)
             self.assertEqual(update.call_count, 1)
 

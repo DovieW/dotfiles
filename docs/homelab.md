@@ -2,7 +2,7 @@
 
 Workstations and infrastructure have deliberately separate sources of truth:
 
-- Public `DovieW/dotfiles` owns local clients, the `dot homelab` adapter,
+- Public `DovieW/dotfiles` owns local clients, the `dotfiles homelab` adapter,
   Bitwarden retrieval, and the FZF interface.
 - Private `DovieW/homelab-infra` owns the reviewed TrueNAS inventory and the
   authoritative tailnet policy.
@@ -11,26 +11,26 @@ Workstations and infrastructure have deliberately separate sources of truth:
 
 ## Day-to-day commands
 
-Run `dot homelab` for the complete described FZF menu, or call actions directly:
+Run `dotfiles homelab` for the complete described FZF menu, or call actions directly:
 
 ```bash
-dot homelab status
-dot homelab doctor
-dot homelab alerts
-dot homelab diff truenas
-dot homelab diff tailscale
-dot homelab apps
-dot homelab backups
-dot homelab sync
+dotfiles homelab status
+dotfiles homelab doctor
+dotfiles homelab alerts
+dotfiles homelab diff truenas
+dotfiles homelab diff tailscale
+dotfiles homelab apps
+dotfiles homelab backups
+dotfiles homelab sync
 ```
 
 These operations are read-only. Remote changes require an explicit target:
 
 ```bash
-dot homelab apply truenas
-dot homelab apply tailscale
-dot homelab rollback truenas RUN_ID
-dot homelab rollback tailscale RUN_ID
+dotfiles homelab apply truenas
+dotfiles homelab apply tailscale
+dotfiles homelab rollback truenas RUN_ID
+dotfiles homelab rollback tailscale RUN_ID
 ```
 
 An apply prints the exact diff, creates an owner-only pre-change backup under
@@ -48,7 +48,7 @@ confirmation `rollback TARGET`. There is no unattended confirmation bypass.
 Use a scoped Tailscale OAuth client, not an expiring user API token:
 
 ```bash
-dot secrets tailscale-oauth
+dotfiles secrets tailscale-oauth
 ```
 
 The command validates policy read access, stores the client ID and secret in
@@ -58,8 +58,8 @@ item to Bitwarden trash. One-hour access tokens are minted in memory.
 Create separate TrueNAS 25.10 JSON-RPC identities and store them independently:
 
 ```bash
-dot secrets truenas-api --role audit
-dot secrets truenas-api --role operator
+dotfiles secrets truenas-api --role audit
+dotfiles secrets truenas-api --role operator
 ```
 
 TrueNAS ships with a self-signed `localhost` certificate. Credential setup

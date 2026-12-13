@@ -1,6 +1,9 @@
 [Unit]
-Description=Apply published Codex customization
+Description=Apply approved personal settings through Desktop Mods
+ConditionPathExists=%h/.local/lib/desktop-mods/current/mods
+ConditionPathExists=!%h/.local/share/desktop-mods/ai-customization.disabled
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/dot-ai-customization sync
+ExecStart=%h/.local/bin/mods ai sync --automatic
+UMask=0077

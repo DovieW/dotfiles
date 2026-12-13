@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Bootstrap the per-user Desktop Mods release independently of OS provisioning."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import runpy
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+BASE = Path.home() / ".local/lib/desktop-mods"
+SELECTED = BASE / "current"
+NAME = "desktop-mods-kde-linux-x64.tar.gz"
+SUMS = "SHA256SUMS.txt"
+STABLE = re.compile(r"desktop-v(\d+\.\d+\.\d+)")
+AUDITOR = Path(__file__).resolve().with_name("audit-updated-processes.py")
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def api(endpoint, out=None):
+    args = ["gh", "api", "--hostname", "github.com", "repos/DovieW/mods" + endpoint]
+    if out:
+        args += ["-H", "Accept: application/octet-stream"]
+    try:
+        result = subprocess.run(
+            args, env=dict(os.environ, GH_PROMPT_DISABLED="1"),
+            stdin=subprocess.DEVNULL, stdout=out or subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=900 if out else 30, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Private release unavailable. Check gh access or use an approved offline archive.") from exc
+    if not out:
+        return json.loads(result.stdout)
+
+
+def version_key(version):
+    return tuple(map(int, version.split(".")))
+
+
+def published():
+    require(api("")["visibility"] == "private", "Unexpected release repository.")
+    eligible = {}
+    for page in range(1, 101):
+        releases = api(f"/releases?per_page=100&page={page}")
+        for release in releases:
+            tag = STABLE.fullmatch(release["tag_name"])
+            if tag and not release["prerelease"] and not release["draft"]:
+                eligible[tag[1]] = release
+        if len(releases) < 100:
+            break
+    require(eligible, "No stable Desktop Mods release is available.")
+    version = max(eligible, key=version_key)
+    release = eligible[version]
+    commit = api("/commits/" + release["tag_name"])["sha"]
+    require(re.fullmatch("[a-f0-9]{40}", commit), "Missing release commit.")
+    return version, commit, release["assets"]
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def download(root, assets):
+    for name in (SUMS, NAME):
+        matches = [row for row in assets if row["name"] == name and row["state"] == "uploaded"]
+        require(len(matches) == 1 and type(matches[0]["id"]) is int, "Missing or ambiguous release asset.")
+        asset = matches[0]
+        path = root / name
+        with path.open("xb") as out:
+            api("/releases/assets/" + str(asset["id"]), out)
+        require("sha256:" + digest(path) == asset.get("digest"), "GitHub asset digest mismatch.")
+    entries = (root / SUMS).read_text(encoding="ascii").splitlines()
+    require(entries.count(digest(root / NAME) + "  " + NAME) == 1, "Release checksum mismatch.")
+    return root / NAME
+
+
+def package(root, archive, version, revision):
+    directory = root / "staged"
+    directory.mkdir(mode=0o700)
+    with tarfile.open(archive, "r:gz") as source:
+        source.extractall(directory, filter="data")
+    metadata = json.loads((directory / "release.json").read_text())
+    require(metadata["platform"] == "kde-linux-x64" and metadata["revision"] == revision
+            and metadata["version"] == version, "Archive does not match the selected release.")
+    return directory
+
+
+def audit():
+    try:
+        result = runpy.run_path(str(AUDITOR))["audit"]()
+        return {"replaced_code": len(result["stale_processes"]),
+                "unreadable_processes": result["unreadable_processes"],
+                "reboot_required": result["reboot_required"]}
+    except (OSError, ValueError, KeyError):
+        return {"unavailable": True}
+
+
+def invoke(directory, *options):
+    result = subprocess.run([directory / "install.sh", *options], capture_output=True, timeout=360)
+    require(not result.returncode, "Desktop activation or integrity check failed. Check the selected package and session.")
+    return json.loads(result.stdout)
+
+
+def run(args):
+    metadata = SELECTED / "release.json"
+    installed = None
+    if metadata.is_file():
+        try:
+            installed = json.loads(metadata.read_text())["version"]
+        except (KeyError, ValueError):
+            require(args.action == "repair", "Invalid installed metadata. Use dotfiles mods repair.")
+    if args.action in ("status", "ensure", "check"):
+        if not installed:
+            require(args.action != "check", "Desktop Mods is optional. Use dotfiles mods install to enable it.")
+            return {"installed": None, "next": "dotfiles mods install"}
+        data = {"installed": installed}
+        if args.action == "check":
+            data.update(invoke(SELECTED, "--check"))
+            data["process_audit"] = audit()
+        return data
+    require(platform.system() == "Linux" and platform.machine() == "x86_64" and os.geteuid(),
+            "Use this installer as your regular user on Linux x86-64.")
+    with tempfile.TemporaryDirectory(prefix="mods-release-") as tmp:
+        folder = Path(tmp)
+        if args.archive:
+            require(args.sha256 and re.fullmatch("[a-f0-9]{64}", args.sha256)
+                    and args.revision and re.fullmatch("[a-f0-9]{40}", args.revision)
+                    and args.version and STABLE.fullmatch("desktop-v" + args.version),
+                    "Offline installs need independently approved --version, --revision and --sha256.")
+            # Copy first so a changed input cannot replace the bytes we verified.
+            import shutil
+            path = folder / NAME
+            shutil.copyfile(args.archive, path)
+            require(digest(path) == args.sha256, "Offline checksum mismatch.")
+            version, commit = args.version, args.revision
+        else:
+            require(not (args.version or args.sha256 or args.revision), "Only supply pins with --archive.")
+            version, commit, assets = published()
+        if installed and STABLE.fullmatch("desktop-v" + installed):
+            require(version_key(installed) <= version_key(version), "Refusing a downgrade. Use the release rollback command.")
+        if args.dry_run:
+            return {"installed": installed, "candidate": version, "revision": commit, "changed": False}
+        if not args.archive:
+            path = download(folder, assets)
+        release = package(folder, path, version, commit)
+        invoke(release, "--verify")
+        flags = []
+        if args.action == "repair":
+            flags.append("--repair")
+        if args.wsl_companion:
+            flags.append("--wsl-companion")
+        elif args.migrate_browser:
+            flags.append("--migrate-browser")
+        result = invoke(release, *flags)
+        verified = invoke(SELECTED, "--check")
+        require(verified.get("selected") and verified.get("verified") and verified["revision"] == commit,
+                "Could not verify the selected release.")
+        result["process_audit"] = audit()
+        return result
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(prog="dotfiles mods", description=__doc__)
+    parser.add_argument("action", choices=("install", "update", "check", "status", "repair", "ensure"))
+    parser.add_argument("--archive", type=Path, help="offline Linux archive")
+    parser.add_argument("--sha256")
+    parser.add_argument("--revision")
+    parser.add_argument("--version")
+    parser.add_argument("--dry-run", "--check", action="store_true")
+    parser.add_argument("--migrate-browser", action="store_true", help="migrate an existing browser registration")
+    parser.add_argument("--wsl-companion", action="store_true", help="omit desktop and user service integration")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(run(args)))
+        return 0
+    except (OSError, KeyError, TypeError, subprocess.SubprocessError, ValueError, tarfile.TarError) as exc:
+        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -11,7 +11,7 @@ GitHub's published SHA-256 digest. The dependency, install and running-process
 audit paths are shared with the other external Debian apps:
 
 ```sh
-bin/dot apply --profile kubuntu-laptop --tags app-updates
+bin/dotfiles apply --profile kubuntu-laptop --tags app-updates
 ```
 
 Use `kubuntu-desktop` on a desktop. That tag updates other managed applications
@@ -29,7 +29,7 @@ the visible editor rather than a separate headless project. Apply only this
 configuration with:
 
 ```sh
-bin/dot apply --profile kubuntu-laptop --tags filmcraft
+bin/dotfiles apply --profile kubuntu-laptop --tags filmcraft
 ```
 
 Use `kubuntu-desktop` on a desktop. This configuration does not install the

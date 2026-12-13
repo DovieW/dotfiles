@@ -31,7 +31,7 @@
     msg: >-
       NoMachine was not installed because this workstation does not yet have
       an active Tailscale IPv4 address. Finish with `sudo tailscale up`, then
-      run `dot apply --profile kubuntu-laptop --tags nomachine`. Deferring the
+      run `dotfiles apply --profile kubuntu-laptop --tags nomachine`. Deferring the
       package prevents its default listener from starting before it can be
       bound safely to Tailscale.
   when: not dot_nomachine_tailscale_ready

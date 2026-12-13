@@ -182,7 +182,7 @@ class RepositoryHookInstallTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull,
                                      GIT_CONFIG_NOSYSTEM="1"))
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        self.module = runpy.run_path(str(ROOT / "bin/dot"))
+        self.module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         self.enterContext(patch.dict(self.module["configure_repository_hooks"].__globals__, ROOT=self.root))
 
     def test_install_is_idempotent_and_repository_local(self):

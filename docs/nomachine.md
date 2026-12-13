@@ -23,7 +23,7 @@ NoMachine is private to the tailnet:
 Install or repair it with:
 
 ```bash
-dot apply --profile kubuntu-laptop --tags nomachine
+dotfiles apply --profile kubuntu-laptop --tags nomachine
 ```
 
 On a new workstation, the main bootstrap safely defers NoMachine when Tailscale
@@ -32,7 +32,7 @@ the deferred component:
 
 ```bash
 sudo tailscale up
-dot apply --profile kubuntu-laptop --tags nomachine
+dotfiles apply --profile kubuntu-laptop --tags nomachine
 ```
 
 NoMachine is not installed before enrollment because its listener cannot be

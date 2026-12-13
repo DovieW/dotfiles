@@ -1,40 +1,13 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-mode="${1:-}"
-capture="$(mktemp --suffix=.png)"
-unlink "$capture"
-cleanup() {
-    if [[ -e "$capture" ]]; then
-        unlink "$capture"
-    fi
-}
-trap cleanup EXIT
-
-case "$mode" in
-    region)
-        QT_QPA_PLATFORM=wayland flameshot gui --path "$capture" --accept-on-select
-        ;;
-    full)
-        QT_QPA_PLATFORM=wayland flameshot full --path "$capture"
-        ;;
-    *)
-        printf 'usage: capture-flameshot {region|full}\n' >&2
-        exit 2
-        ;;
-esac
-
-[[ -s "$capture" ]] || {
-    printf 'Flameshot did not produce an image.\n' >&2
-    exit 1
-}
-
-wl-copy --foreground --type image/png < "$capture" &
-clipboard_owner=$!
-
-# CopyQ must read from a stable clipboard owner. Flameshot's transient provider
-# can disappear while KSystemClipboard is fetching PNG data and crash the
-# monitor; wl-copy remains alive until another clipboard owner replaces it.
-unlink "$capture"
-trap - EXIT
-wait "$clipboard_owner"
+#!/bin/sh
+# This is a per-session extension. Privileged callers never run user software.
+set -eu
+if [ "$(/usr/bin/id -u)" = 0 ]; then
+    echo "Desktop Mods needs a user session." >&2
+    exit 126
+fi
+mods="$HOME/.local/lib/desktop-mods/current/mods"
+if [ ! -x "$mods" ]; then
+    echo "Install Desktop Mods with 'dotfiles mods install'." >&2
+    exit 69
+fi
+exec "$mods" _linux capture-flameshot "$@"

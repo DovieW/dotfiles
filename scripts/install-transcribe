@@ -62,7 +62,7 @@ check_install() {
     printf 'transcribe %s public release is current\n' "$VERSION"
     return 0
   fi
-  printf 'transcribe is missing or stale; run dot transcribe install\n' >&2
+  printf 'transcribe is missing or stale; run dotfiles transcribe install\n' >&2
   return 1
 }
 
