@@ -59,6 +59,31 @@ class FileManagerTests(unittest.TestCase):
                 else:
                     screenshot_sync.assert_not_called()
 
+    def test_screenshot_targets_without_legacy_bin_links(self):
+        check = runpy.run_path(str(ROOT / "bin/dotfiles"))["screenshot_installation_errors"]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path, "home", return_value=Path(folder)):
+            home = Path(folder)
+            units = home / ".config/systemd/user"
+            units.mkdir(parents=True)
+            for service in (ROOT / "config/systemd/user").glob("*.service"):
+                (units / service.name).symlink_to(service)
+            release = home / ".local/lib/desktop-mods/current"
+            scripts = release / "platforms/linux/scripts"
+            scripts.mkdir(parents=True)
+            for target in (release / "mods", scripts / "capture-flameshot", scripts / "capture-active-window"):
+                target.touch(mode=0o700)
+            full = scripts / "capture-full-screen"
+            self.assertIn("capture-full-screen", check()[0])
+            full.touch(mode=0o600)
+            self.assertIn("non-executable", check()[0])
+            full.chmod(0o700)
+            self.assertEqual(check(), [])
+            (release / "mods").unlink()
+            (release / "mods").symlink_to("missing")
+            self.assertIn("current/mods", check()[0])
+            (units / "dot-flameshot-full-clipboard.service").unlink()
+            self.assertIn("dot-flameshot-full-clipboard.service", check()[0])
+
     def test_screenshot_reload_waits_for_a_live_callback_and_keeps_current_bindings(self):
         reload_script = runpy.run_path(str(ROOT / "bin/dotfiles"))["reload_screenshot_script"]
         old = "dot-screenshots-012345abcdef-abc123"

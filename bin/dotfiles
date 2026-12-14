@@ -2220,6 +2220,30 @@ def reload_screenshot_script() -> None:
     )
 
 
+def screenshot_installation_errors() -> list[str]:
+    """Check the capture targets without touching the screen or clipboard."""
+    home = Path.home()
+    release = home / ".local/lib/desktop-mods/current"
+    errors = []
+    for name in ("dot-flameshot-full-clipboard", "dot-flameshot-region-clipboard",
+                 "dot-active-window-clipboard", "dot-flameshot-region-editor"):
+        unit = f"{name}.service"
+        installed = home / ".config/systemd/user" / unit
+        source = ROOT / "config/systemd/user" / unit
+        if not installed.is_file() or installed.resolve() != source.resolve():
+            errors.append(f"missing or unmanaged {unit}")
+    scripts = release / "platforms/linux/scripts"
+    for path in (
+        release / "mods",
+        scripts / "capture-full-screen",
+        scripts / "capture-flameshot",
+        scripts / "capture-active-window",
+    ):
+        if not path.is_file() or not os.access(path, os.X_OK):
+            errors.append(f"missing or non-executable {path}")
+    return errors
+
+
 def managed_screenshot_callback_ok() -> bool:
     """Prove the registered KWin action still has a live callback."""
     if not command_exists("qdbus6") or not command_exists("systemctl"):
@@ -12311,8 +12335,10 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             except DotError:
                 screenshot_shortcuts_ok = False
             screenshot_callback_ok = managed_screenshot_callback_ok()
+        capture_errors = screenshot_installation_errors()
         flameshot_ok = (
-            command_exists("flameshot")
+            not capture_errors
+            and all(command_exists(tool) for tool in ("flameshot", "spectacle", "wl-copy"))
             and screenshot_script_loaded
             and screenshot_shortcuts_ok
             and screenshot_callback_ok
@@ -12320,9 +12346,9 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         failures += not doctor_check(
             "Flameshot shortcuts",
             flameshot_ok,
-            "region and full-screen captures use Flameshot; active-window capture publishes PNG; editor available"
+            "KDE full screen, Flameshot region and active-window capture targets installed"
             if flameshot_ok
-            else "run dotfiles apply --profile kubuntu-laptop --tags screenshots",
+            else ". ".join([*capture_errors, f"check dotfiles mods install and run dotfiles apply --profile {profile['name']} --tags screenshots"]),
         )
         nemo_rules_path = Path.home() / ".config/kwinrulesrc"
         nemo_rules = (

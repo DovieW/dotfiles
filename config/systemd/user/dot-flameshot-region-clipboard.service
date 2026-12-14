@@ -3,4 +3,4 @@ Description=Select a rectangle and copy it immediately
 
 [Service]
 Type=exec
-ExecStart=%h/.local/bin/dot-capture-flameshot region
+ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-flameshot region

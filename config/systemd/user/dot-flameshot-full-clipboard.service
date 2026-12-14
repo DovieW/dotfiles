@@ -4,4 +4,4 @@ Description=Copy a full-screen screenshot immediately
 [Service]
 Type=exec
 TimeoutStopSec=6s
-ExecStart=%h/.local/bin/dot-capture-full-screen
+ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-full-screen

@@ -4,4 +4,4 @@ Description=Copy the active window immediately
 [Service]
 Type=exec
 Environment=QT_QPA_PLATFORM=wayland
-ExecStart=%h/.local/bin/dot-capture-active-window
+ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-active-window
