@@ -28,9 +28,16 @@ toggle_sidebar = "prefix+b"
 # Return to the previous focus, including another tab or workspace.
 last_pane = ["ctrl+backslash", "alt+a"]
 
-# Capture the selected workspace before closing, including its Codex session IDs.
+# Consume Ctrl-W here so it cannot reach the foreground program.
 [[keys.command]]
 key = "ctrl+w"
+type = "shell"
+command = ":"
+description = "ignore Ctrl-W"
+
+# Capture the selected workspace before closing, including its Codex session IDs.
+[[keys.command]]
+key = "ctrl+shift+w"
 type = "shell"
 command = "dot-herdr-workspace close"
 description = "close workspace and remember it for recovery"

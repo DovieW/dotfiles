@@ -4743,6 +4743,15 @@ else:
         catalog = json.loads((ROOT / "packages/catalog.yml").read_text())
         self.assertEqual(catalog["tools"]["@slidev/cli"], {"provider": "npm", "command": "slidev"})
 
+    def test_herdr_workspace_close_shortcuts(self):
+        keys = tomllib.loads((ROOT / "config/herdr/config.toml").read_text())["keys"]
+        commands = {item["key"]: item["command"] for item in keys["command"]}
+        self.assertEqual(keys["close_workspace"], "")
+        self.assertEqual(commands["ctrl+w"], ":")
+        self.assertEqual(commands["ctrl+shift+w"], "dot-herdr-workspace close")
+        self.assertEqual(commands["ctrl+shift+t"], "dot-herdr-workspace reopen")
+        self.assertIn("keybind = ctrl+shift+w=unbind", (ROOT / "config/ghostty/config").read_text().splitlines())
+
     def test_linux_workstations_manage_herdr_with_homebrew(self):
         profile = json.loads((ROOT / "profiles/common-linux.yml").read_text())
         catalog = json.loads((ROOT / "packages/catalog.yml").read_text())
