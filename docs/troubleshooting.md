@@ -250,8 +250,22 @@ service and the locally generated hibernation resume configuration. Closing the
 lid does not immediately suspend. Five continuous closed hours force suspend,
 and every suspend attempts hibernation after fifteen hours. If the machine
 resumes earlier while still closed (including when the charger is plugged in),
-it returns to suspend. Unavailable or failed hibernation also falls back to
-suspend; the safety policy never powers off and discards the session.
+it returns to suspend unless a confirmed power-button wake resets the budget.
+After three sleep attempts shorter than a minute, the controller waits five
+minutes before retrying. Opening the lid cancels retries. Failed hibernation
+falls back to suspend.
+
+Separately, while closed, a CPU package reading of at least 100°C sustained
+for a minute requests normal poweroff. Unsaved work may be lost. Cooling,
+missing samples, sleep transitions or opening the lid reset the countdown.
+The guard requires responsive userspace. Shut down before packing the laptop.
+Inspect with `/usr/local/libexec/dotfiles/dot-sleep-safety status` and
+`journalctl -u dot-sleep-safety`. See [design notes](ideapad-suspend.md).
+
+APT keeps versioned NVIDIA firmware during automatic cleanup. After reboot,
+compare `cat /sys/module/nvidia/version` and `dpkg -l 'nvidia-firmware-*'`.
+Review obsolete versions manually, keeping firmware for loaded and installed
+drivers. Reboot after driver upgrades before relying on sleep.
 
 After the hibernation configuration changes, reboot before trusting transport
 safety. Then run:
@@ -261,8 +275,7 @@ dotfiles doctor --profile kubuntu-laptop
 ```
 
 Physically verify one hibernate/resume cycle before relying on it. Opening the
-lid before waking gives a normal resume; waking it while still closed returns
-it to suspend.
+lid before waking gives a normal resume.
 Bitwarden uses Linux protected secret memory (`memfd_secret`), which disables
 hibernation while that memory is active even with correctly configured swap
 and resume parameters. Keep its memory protection enabled; suspend remains

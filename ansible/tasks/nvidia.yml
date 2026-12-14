@@ -5,6 +5,15 @@
       - ansible_facts.distribution == "Ubuntu"
     fail_msg: The managed NVIDIA desktop driver is supported only on Ubuntu and Kubuntu.
 
+- name: Protect versioned NVIDIA firmware from unattended cleanup
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/apt/52-dotfiles-nvidia-firmware"
+    dest: /etc/apt/apt.conf.d/52-dotfiles-nvidia-firmware
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Install Ubuntu driver selection support
   become: true
   ansible.builtin.apt:

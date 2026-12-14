@@ -1,0 +1,3 @@
+// A loaded module may request its original GSP image again at suspend.
+// Review obsolete versions manually after a successful reboot.
+APT::NeverAutoRemove { "^nvidia-firmware-[0-9]+-"; };
