@@ -88,7 +88,7 @@ class ReleaseTests(unittest.TestCase):
     def test_private_stable_tags_only(self):
         def api(path):
             if not path:
-                return {"visibility": "private"}
+                return {"visibility": "private", "id": 1494507628, "owner": {"login": "DovieW"}}
             if path.startswith("/commits/"):
                 self.assertEqual(path, "/commits/desktop-v1.10.0")
                 return {"sha": self.commit}
@@ -99,6 +99,10 @@ class ReleaseTests(unittest.TestCase):
                         ("desktop-v1.9.9", False, False), ("desktop-v1.10.0", False, False)]]
         self.patch_api(api=api)
         self.assertEqual(self.api["published"]()[:2], ("1.10.0", self.commit))
+        for identity in [{"id": 1}, {"owner": {"login": "someone-else"}}, {"visibility": "public"}]:
+            self.patch_api(api=lambda path: {**api(""), **identity})
+            with self.assertRaisesRegex(ValueError, "repository"):
+                self.api["published"]()
         self.patch_api(api=lambda path: {"visibility": "public"})
         with self.assertRaisesRegex(ValueError, "repository"):
             self.api["published"]()

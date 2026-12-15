@@ -16,6 +16,7 @@ import tempfile
 
 BASE = Path.home() / ".local/lib/desktop-mods"
 SELECTED = BASE / "current"
+RELEASE_ID = 1494507628
 NAME = "desktop-mods-kde-linux-x64.tar.gz"
 SUMS = "SHA256SUMS.txt"
 STABLE = re.compile(r"desktop-v(\d+\.\d+\.\d+)")
@@ -28,7 +29,7 @@ def require(value, reason):
 
 
 def api(endpoint, out=None):
-    args = ["gh", "api", "--hostname", "github.com", "repos/DovieW/mods" + endpoint]
+    args = ["gh", "api", "--hostname", "github.com", f"repositories/{RELEASE_ID}" + endpoint]
     if out:
         args += ["-H", "Accept: application/octet-stream"]
     try:
@@ -48,7 +49,10 @@ def version_key(version):
 
 
 def published():
-    require(api("")["visibility"] == "private", "Unexpected release repository.")
+    # A public source repository can take over the former release repository name.
+    repo = api("")
+    require(repo.get("id") == RELEASE_ID and repo.get("owner", {}).get("login") == "DovieW"
+            and repo.get("visibility") == "private", "Unexpected release repository.")
     eligible = {}
     for page in range(1, 101):
         releases = api(f"/releases?per_page=100&page={page}")
