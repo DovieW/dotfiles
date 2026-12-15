@@ -434,7 +434,7 @@ A path on one computer is not accessible to a chat hosted on the other: use
 Herdr's Ctrl-V image bridge for remote panes in either direction.
 
 CopyQ limits newly captured data per format: 512 KiB for URI lists, 2 MiB for
-HTML and RTF, 1 MiB for other text, 25 MiB for images, and 4 MiB for other
+HTML and RTF, 1 MiB for other text, 100 MiB for images, and 4 MiB for other
 formats. Existing history is retained. The clipboard profile creates Snippets,
 Prompts, and Notes once per CopyQ profile. Later applies respect edits to
 those tabs.
