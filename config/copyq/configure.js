@@ -25,6 +25,15 @@ function configureCopyQ(mode) {
         return
     }
 
+    // Keep explicit Desktop Mods choices across provisioning and checks.
+    var saved = str(settings('desktopMods/clipboard'))
+    if (saved && saved !== 'undefined') {
+        var choices = JSON.parse(saved).options || {}
+        Object.keys(managedOptions).forEach(function(key) {
+            if (Object.prototype.hasOwnProperty.call(choices, key))
+                managedOptions[key] = choices[key]
+        })
+    }
     // Presentation restores may raise the limit to retain both histories.
     managedOptions.maxitems = Math.max(managedOptions.maxitems, Number(str(config('maxitems'))))
     if (mode === '--check') {
