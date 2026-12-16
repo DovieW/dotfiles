@@ -2925,6 +2925,7 @@ else:
                 "approved_tags": [],
             }))
             with mock.patch.dict(function.__globals__, {
+                "infer_platform": lambda: "linux",
                 "CONFIG_DIR": config,
                 "DEVICE_DIR": devices,
             }), mock.patch("socket.gethostname", return_value="this-computer"):
@@ -3240,6 +3241,7 @@ else:
                 'rows="$(mktemp)"\n'
                 'trap \'rm -f "$rows"\' EXIT\n'
                 'tee "$DOT_TEST_FZF_LOG" > "$rows"\n'
+                'if grep -q "^wsl-work[[:space:]]" "$rows"; then grep "^wsl-work[[:space:]]" "$rows"; exit 0; fi\n'
                 "awk -F '\\t' '$1 == \"exit\" { print; found=1; exit } "
                 "END { if (!found) exit 1 }' \"$rows\"\n"
             )
