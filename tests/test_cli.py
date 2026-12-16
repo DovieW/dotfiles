@@ -3842,6 +3842,23 @@ else:
         ])
         osd.assert_called_once_with(92)
 
+    def test_volume_swipe_refreshes_overlay_at_limits_without_audio_writes(self):
+        swipe = runpy.run_path(str(ROOT / "config/inputactions/dot-volume-swipe"))["VolumeSwipe"]
+        for level, motion, percent in [
+            ("0.00", b"-", 0),
+            ("0.00 [MUTED]", b"-", 0),
+            ("1.00", b"+", 100),
+        ]:
+            with self.subTest(level=level):
+                osd = mock.Mock()
+                gesture = swipe(osd)
+                backend = mock.Mock(side_effect=["id 27, type PipeWire:Interface:Node", f"Volume: {level}"])
+                with mock.patch.dict(swipe.apply_motion.__globals__, {"wpctl": backend}):
+                    gesture.receive(motion * 3)
+                    gesture.receive(motion + b"|")
+                self.assertEqual(backend.call_count, 2)
+                self.assertEqual(osd.call_args_list, [mock.call(percent), mock.call(percent)])
+
     def test_volume_swipe_unmutes_when_raised_from_zero(self):
         swipe = runpy.run_path(str(ROOT / "config/inputactions/dot-volume-swipe"))["VolumeSwipe"]
         gesture = swipe(mock.Mock())
