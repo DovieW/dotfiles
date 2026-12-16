@@ -24,3 +24,25 @@ if normal closed workloads sustain this heat or the hardware changes.
 Userspace cannot recover a frozen kernel. No hardware watchdog is exposed.
 Hibernation is currently unavailable. Do not weaken protected memory or
 force a reset. Revisit if firmware or kernel support changes.
+
+## Low battery
+
+Keep the KDE warning at 20% and start its critical countdown at 15%.
+PowerDevil checks again after 60 seconds and on resume. The action stays
+at the system default. On this IdeaPad it was suspend. The countdown
+can be cancelled to finish work or connect power.
+
+On December 15, 2026, the IdeaPad slept for 11 minutes at 15%. At 5%
+and 4%, all six attempts returned within three seconds with BAT0 wake
+events. The ACPI alarm was 7.551 Wh, about 10% of full capacity. Linux
+can request a wake below that alarm. The earlier countdown leaves room
+for the minute of continued use and sleep drain. It cannot prevent a
+later battery wake. KDE can restart its countdown independently of the
+closed-lid controller's five-minute retry delay.
+
+Keep the firmware alarm, UPower emergency action and protected memory
+intact. The 15-hour hibernation timer cannot guarantee session recovery.
+Check the next natural low-battery event with dot-charge export and
+the sleep journal. Compare stored energy at entry with BAT0/alarm
+(in microwatt-hours), sleep duration, wake sources and AC status.
+Revisit the margin if the battery capacity or alarm changes materially.
