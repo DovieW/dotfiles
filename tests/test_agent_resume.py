@@ -37,3 +37,24 @@ class Resume(unittest.TestCase):
                 self.assertEqual(run("latest").stdout.splitlines(), ["1", str(cwd.resolve())])
                 self.assertEqual(run("resume", "2").stdout.splitlines(), ["2", str(home.resolve())])
                 self.assertNotEqual(run("resume", "missing").returncode, 0)
+
+    def test_opencode_v2_precedes_legacy_and_filters_children(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            path = home / ".local/share/opencode/opencode.db"
+            path.parent.mkdir(parents=True)
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE session_v2(id,directory,title,time_updated,parent_id,time_archived)")
+                for sid, updated, parent, archived in [
+                    ("ses_1", 1, None, None), ("ses_2", 2, "ses_1", None),
+                    ("ses_3", 3, None, 42)
+                ]:
+                    db.execute("INSERT INTO session_v2 VALUES (?,?,?,?,?,?)",
+                               (sid, tmp, "test", updated, parent, archived))
+            for legacy in (False, True):
+                if legacy:
+                    with sqlite3.connect(path) as db:
+                        db.execute("CREATE TABLE session AS SELECT * FROM session_v2 LIMIT 0")
+                out = subprocess.check_output([PICKER, "opencode", "latest"], cwd=tmp,
+                                              env={"HOME": tmp, "PATH": os.environ["PATH"]}, text=True)
+                self.assertEqual(out.splitlines(), ["ses_1", tmp])

@@ -20,6 +20,11 @@ def sessions(tool):
     }
     path, query = queries[tool]
     with sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True) as connection:
+        # A migrated database can retain the empty legacy table beside v2.
+        if tool == "opencode" and connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_v2'"
+        ).fetchone():
+            query = query.replace("FROM session ", "FROM session_v2 ")
         for sid, directory, title, _ in connection.execute(query):
             if not directory or not re.fullmatch(r"[\w-]+", sid):
                 continue
