@@ -3928,7 +3928,7 @@ else:
         self.assertIn('["ssh-add", "-L"]', cli)
         self.assertIn("timeout=5", cli)
 
-    def test_kubuntu_avoids_idle_sleep_and_reserves_low_battery_headroom(self):
+    def test_kubuntu_avoids_idle_sleep_and_keeps_five_percent_countdown(self):
         cli = DOT.read_text()
         profile_data = json.loads(
             (ROOT / "profiles/kubuntu-laptop.yml").read_text()
@@ -3945,7 +3945,7 @@ else:
         self.assertNotIn("[LowBattery][Performance]", powerdevil)
         battery = powerdevil.split("[BatteryManagement]\n", 1)[1].split("\n[", 1)[0]
         self.assertIn("BatteryLowLevel=20", battery.splitlines())
-        self.assertIn("BatteryCriticalLevel=15", battery.splitlines())
+        self.assertIn("BatteryCriticalLevel=5", battery.splitlines())
         self.assertNotIn("BatteryCriticalAction=", battery)
         self.assertIn(
             "[Inhibitions]\n"

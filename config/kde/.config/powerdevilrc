@@ -22,7 +22,7 @@ PowerButtonAction=1
 
 [BatteryManagement]
 BatteryLowLevel=20
-BatteryCriticalLevel=15
+BatteryCriticalLevel=5
 
 [Inhibitions]
 BlockedInhibitions=/opt/teams-for-linux/teams-for-linux:Electron

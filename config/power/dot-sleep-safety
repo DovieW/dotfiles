@@ -336,6 +336,28 @@ def suspend_if_closed() -> int:
     return systemctl("--no-block", "suspend").returncode
 
 
+def configure_battery_alarm(root: Path = Path("/sys/class")) -> None:
+    """Leave room for the 5% PowerDevil countdown on the affected IdeaPad."""
+    try:
+        if (root / "dmi/id/product_version").read_text().strip() != "IdeaPad Pro 5 16IAH10":
+            return
+        battery = root / "power_supply/BAT0"
+        full = int((battery / "energy_full").read_text())
+        alarm = battery / "alarm"
+        current = int(alarm.read_text())
+        # ACPI uses whole mWh. Round up to keep at least 3% in reserve.
+        target = ((full * 3 + 99999) // 100000) * 1000
+        if not 0 < target < current <= full:
+            return
+        alarm.write_text(f"{target}\n")
+        if int(alarm.read_text()) != target:
+            logging.warning("BAT0 alarm readback differs from requested %s uWh", target)
+            return
+        logging.info("BAT0 alarm changed from %s to %s uWh", current, target)
+    except (OSError, ValueError) as error:
+        logging.warning("cannot configure BAT0 alarm: %s", error)
+
+
 def watch(policy: dict[str, object]) -> int:
     import gi
 
@@ -343,6 +365,7 @@ def watch(policy: dict[str, object]) -> int:
     from gi.repository import Gio, GLib
 
     logging.basicConfig(level=logging.INFO, format="dot-sleep-safety: %(levelname)s: %(message)s")
+    configure_battery_alarm()
     controller = SafetyController(policy)
     controller.refresh_lid()
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -355,7 +378,10 @@ def watch(policy: dict[str, object]) -> int:
         _signal: str,
         parameters: object,
     ) -> None:
-        controller.prepare_for_sleep(bool(parameters.unpack()[0]))  # type: ignore[attr-defined]
+        sleeping = bool(parameters.unpack()[0])  # type: ignore[attr-defined]
+        if sleeping:
+            configure_battery_alarm()
+        controller.prepare_for_sleep(sleeping)
 
     def upower_signal(
         _connection: object,

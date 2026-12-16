@@ -27,22 +27,21 @@ force a reset. Revisit if firmware or kernel support changes.
 
 ## Low battery
 
-Keep the KDE warning at 20% and start its critical countdown at 15%.
-PowerDevil checks again after 60 seconds and on resume. The action stays
-at the system default. On this IdeaPad it was suspend. The countdown
-can be cancelled to finish work or connect power.
+KDE warns at 20% and starts its cancellable 60-second countdown at 5%.
+The default action on this laptop is suspend. UPower retains its independent
+2% emergency action (currently power off). Save work when warned.
 
-On December 15, 2026, the IdeaPad slept for 11 minutes at 15%. At 5%
-and 4%, all six attempts returned within three seconds with BAT0 wake
-events. The ACPI alarm was 7.551 Wh, about 10% of full capacity. Linux
-can request a wake below that alarm. The earlier countdown leaves room
-for the minute of continued use and sleep drain. It cannot prevent a
-later battery wake. KDE can restart its countdown independently of the
-closed-lid controller's five-minute retry delay.
+On December 15, 2026, all six suspend attempts at 5% and 4% returned
+within three seconds with BAT0 wake events. The ACPI alarm was 7.551 Wh,
+about 10% of full capacity. The [Linux ACPI battery driver](https://github.com/torvalds/linux/blob/v7.0/drivers/acpi/battery.c)
+can request a wake at or below that threshold or on a critical battery flag.
 
-Keep the firmware alarm, UPower emergency action and protected memory
-intact. The 15-hour hibernation timer cannot guarantee session recovery.
-Check the next natural low-battery event with dot-charge export and
-the sleep journal. Compare stored energy at entry with BAT0/alarm
-(in microwatt-hours), sleep duration, wake sources and AC status.
-Revisit the margin if the battery capacity or alarm changes materially.
+On the IdeaPad Pro 5 16IAH10, dot-sleep-safety lowers a higher BAT0 alarm
+to 3% of current full energy at service start and on sleep preparation.
+It leaves disabled or lower alarms alone. Compare BAT0/alarm with energy_now
+and energy_full under /sys/class/power_supply (all in microwatt-hours).
+The driver reports its stored setting. Firmware behavior needs a natural
+low-battery sleep test. Check dot-charge export and the sleep journal for
+entry energy, wake sources, duration and AC status. Heavy load during the
+countdown or prolonged sleep can still exhaust the margin. The 15-hour
+hibernation timer cannot guarantee session recovery.
