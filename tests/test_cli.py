@@ -3788,7 +3788,10 @@ else:
             playbook,
         )
         self.assertIn("kwin_gesturesEnabled=true", kwin)
-        self.assertIn("fingers: 3", gestures)
+        self.assertIn(
+            "type: pinch\n      fingers: 3\n      direction: any\n      block_events: true",
+            gestures,
+        )
         self.assertIn("fingers: 4", gestures)
         self.assertRegex(
             gestures,
