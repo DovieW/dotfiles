@@ -53,8 +53,6 @@ class VolumeSwipe:
                 volume = max(0, volume - STEP)
 
         unmute = volume > 0 and b"+" in events and self.muted
-        if volume == self.volume and not unmute:
-            return
         if volume != self.volume:
             wpctl("set-volume", self.sink, f"{volume}%")
             self.volume = volume

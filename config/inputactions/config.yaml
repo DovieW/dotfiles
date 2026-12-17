@@ -7,6 +7,12 @@ emergency_combination: [backspace, enter, space]
 
 touchpad:
   gestures:
+    # Swipes can register as pinches. Keep two-finger zoom available.
+    - type: pinch
+      fingers: 3
+      direction: any
+      block_events: true
+
     # Accept motion within 45 degrees of vertical. Twenty-five steps cover the
     # full volume range. Allow reversals without exhausting a direction.
     - type: swipe

@@ -122,6 +122,9 @@ crf() {
     "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/scripts/herdr-workspace" resume --current-directory "$thread_id"
   fi
 }
+# shellcheck disable=SC1091
+[ ! -r "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/agents.sh" ] || . "${DOTFILES_ROOT:-$HOME/repos/dotfiles}/config/shell/agents.sh"
+
 alias t='tmux'
 alias tls='tmux ls'
 alias ta='tmux attach'

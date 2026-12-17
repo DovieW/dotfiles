@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
@@ -203,17 +204,42 @@ def folder_chats(request, directories, excluded=()):
     return threads | {key: item for key, item in load_chats(request, False).items() if in_scope(item)}
 
 
-def latest_in_folders(request, directories, excluded=()):
+def pane_reconnect_id():
+    """Use the final chat Codex printed on exit, even after an in-app switch."""
+    pane = os.environ.get("HERDR_PANE_ID")
+    if not pane or not os.environ.get("HERDR_SOCKET_PATH"):
+        return None
+    try:
+        output = subprocess.check_output(
+            ["herdr", "pane", "read", pane, "--source", "recent-unwrapped", "--lines", "200"],
+            stderr=subprocess.DEVNULL, timeout=0.5, text=True, errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    _, marker, tail = output.rpartition("To reconnect, run:")
+    if marker:
+        match = re.match(r"[ \t]*\n[ \t]+codex resume ([0-9a-f-]{36})[ \t]*(?:\n|$)", tail)
+        if match:
+            return match[1]
+    return None
+
+
+def latest_in_folder(request, directories):
+    preferred = pane_reconnect_id()
+    threads = folder_chats(request, directories)
+    if preferred in threads:
+        return preferred
     cache = HistoryCache()
-    ordered = {Path(folder).resolve(): [] for folder in directories}
-    for key, (thread, _) in folder_chats(request, directories, excluded).items():
+
+    def recency(key):
+        thread, _ = threads[key]
         revision = cache.revision(thread)
         history = cache.read(thread, revision)
         if "latest" not in history:
             history = refresh_history(request, cache, thread, revision, history, include_opening=False)
-        ordered[Path(thread["cwd"]).resolve()].append((message_order(thread, history), key))
-    return {folder: [key for _, key in sorted(items, key=lambda item: item[0], reverse=True)]
-            for folder, items in ordered.items()}
+        return message_order(thread, history)
+
+    return max(threads, key=recency, default=None)
 
 
 def opening_messages(request, thread_id):
@@ -560,11 +586,11 @@ def main():
             cwd = Path.cwd().resolve()
             working_path = Path(os.environ.get("PWD") or cwd)
             paths = [working_path, cwd] if working_path.resolve() == cwd else [cwd]
-            candidates = latest_in_folders(request, paths)[cwd]
-            if not candidates:
+            selected = latest_in_folder(request, paths)
+            if not selected:
                 print(f"crl: No active Codex chats in {str(cwd)!r}.", file=sys.stderr)
                 return 1
-            print(candidates[0])
+            print(selected)
             return 0
         try:
             threads = load_chats(request, include_archived=True, useStateDbOnly=True)

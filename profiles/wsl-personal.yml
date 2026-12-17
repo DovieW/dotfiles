@@ -10,6 +10,7 @@
   },
   "packages": {
     "apt": [],
-    "brew": []
+    "brew": [],
+    "npm": ["@github/copilot", "@opencode/cli"]
   }
 }

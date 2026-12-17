@@ -24,3 +24,24 @@ if normal closed workloads sustain this heat or the hardware changes.
 Userspace cannot recover a frozen kernel. No hardware watchdog is exposed.
 Hibernation is currently unavailable. Do not weaken protected memory or
 force a reset. Revisit if firmware or kernel support changes.
+
+## Low battery
+
+KDE warns at 20% and starts its cancellable 60-second countdown at 5%.
+The default action on this laptop is suspend. UPower retains its independent
+2% emergency action (currently power off). Save work when warned.
+
+On December 15, 2026, all six suspend attempts at 5% and 4% returned
+within three seconds with BAT0 wake events. The ACPI alarm was 7.551 Wh,
+about 10% of full capacity. The [Linux ACPI battery driver](https://github.com/torvalds/linux/blob/v7.0/drivers/acpi/battery.c)
+can request a wake at or below that threshold or on a critical battery flag.
+
+On the IdeaPad Pro 5 16IAH10, dot-sleep-safety lowers a higher BAT0 alarm
+to 3% of current full energy at service start and on sleep preparation.
+It leaves disabled or lower alarms alone. Compare BAT0/alarm with energy_now
+and energy_full under /sys/class/power_supply (all in microwatt-hours).
+The driver reports its stored setting. Firmware behavior needs a natural
+low-battery sleep test. Check dot-charge export and the sleep journal for
+entry energy, wake sources, duration and AC status. Heavy load during the
+countdown or prolonged sleep can still exhaust the margin. The 15-hour
+hibernation timer cannot guarantee session recovery.

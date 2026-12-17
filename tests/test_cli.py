@@ -2925,6 +2925,7 @@ else:
                 "approved_tags": [],
             }))
             with mock.patch.dict(function.__globals__, {
+                "infer_platform": lambda: "linux",
                 "CONFIG_DIR": config,
                 "DEVICE_DIR": devices,
             }), mock.patch("socket.gethostname", return_value="this-computer"):
@@ -3240,6 +3241,7 @@ else:
                 'rows="$(mktemp)"\n'
                 'trap \'rm -f "$rows"\' EXIT\n'
                 'tee "$DOT_TEST_FZF_LOG" > "$rows"\n'
+                'if grep -q "^wsl-work[[:space:]]" "$rows"; then grep "^wsl-work[[:space:]]" "$rows"; exit 0; fi\n'
                 "awk -F '\\t' '$1 == \"exit\" { print; found=1; exit } "
                 "END { if (!found) exit 1 }' \"$rows\"\n"
             )
@@ -3786,7 +3788,10 @@ else:
             playbook,
         )
         self.assertIn("kwin_gesturesEnabled=true", kwin)
-        self.assertIn("fingers: 3", gestures)
+        self.assertIn(
+            "type: pinch\n      fingers: 3\n      direction: any\n      block_events: true",
+            gestures,
+        )
         self.assertIn("fingers: 4", gestures)
         self.assertRegex(
             gestures,
@@ -3839,6 +3844,23 @@ else:
             mock.call("set-volume", "27", "92%"),
         ])
         osd.assert_called_once_with(92)
+
+    def test_volume_swipe_refreshes_overlay_at_limits_without_audio_writes(self):
+        swipe = runpy.run_path(str(ROOT / "config/inputactions/dot-volume-swipe"))["VolumeSwipe"]
+        for level, motion, percent in [
+            ("0.00", b"-", 0),
+            ("0.00 [MUTED]", b"-", 0),
+            ("1.00", b"+", 100),
+        ]:
+            with self.subTest(level=level):
+                osd = mock.Mock()
+                gesture = swipe(osd)
+                backend = mock.Mock(side_effect=["id 27, type PipeWire:Interface:Node", f"Volume: {level}"])
+                with mock.patch.dict(swipe.apply_motion.__globals__, {"wpctl": backend}):
+                    gesture.receive(motion * 3)
+                    gesture.receive(motion + b"|")
+                self.assertEqual(backend.call_count, 2)
+                self.assertEqual(osd.call_args_list, [mock.call(percent), mock.call(percent)])
 
     def test_volume_swipe_unmutes_when_raised_from_zero(self):
         swipe = runpy.run_path(str(ROOT / "config/inputactions/dot-volume-swipe"))["VolumeSwipe"]
@@ -3928,7 +3950,7 @@ else:
         self.assertIn('["ssh-add", "-L"]', cli)
         self.assertIn("timeout=5", cli)
 
-    def test_kubuntu_never_sleeps_automatically(self):
+    def test_kubuntu_avoids_idle_sleep_and_keeps_five_percent_countdown(self):
         cli = DOT.read_text()
         profile_data = json.loads(
             (ROOT / "profiles/kubuntu-laptop.yml").read_text()
@@ -3943,7 +3965,10 @@ else:
         self.assertNotIn("[AC][Performance]", powerdevil)
         self.assertNotIn("[Battery][Performance]", powerdevil)
         self.assertNotIn("[LowBattery][Performance]", powerdevil)
-        self.assertIn("[BatteryManagement]\nBatteryLowLevel=20", powerdevil)
+        battery = powerdevil.split("[BatteryManagement]\n", 1)[1].split("\n[", 1)[0]
+        self.assertIn("BatteryLowLevel=20", battery.splitlines())
+        self.assertIn("BatteryCriticalLevel=5", battery.splitlines())
+        self.assertNotIn("BatteryCriticalAction=", battery)
         self.assertIn(
             "[Inhibitions]\n"
             "BlockedInhibitions=/opt/teams-for-linux/teams-for-linux:Electron",

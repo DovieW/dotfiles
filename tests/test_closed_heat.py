@@ -110,3 +110,46 @@ class ClosedHeat(unittest.TestCase):
         pattern = re.search(r'NeverAutoRemove\s*\{\s*"([^"]+)"', config)[1]
         self.assertRegex("nvidia-firmware-595-595.99.02", pattern)
         self.assertNotRegex("nvidia-driver-595-open", pattern)
+
+
+class BatteryAlarm(unittest.TestCase):
+    def setUp(self):
+        self.apply = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))[
+            "configure_battery_alarm"
+        ]
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.model = self.root / "dmi/id/product_version"
+        self.model.parent.mkdir(parents=True)
+        self.model.write_text("IdeaPad Pro 5 16IAH10\n")
+        self.alarm = self.root / "power_supply/BAT0/alarm"
+        self.alarm.parent.mkdir(parents=True)
+        self.full = self.alarm.with_name("energy_full")
+        self.full.write_text("77500000")
+        self.alarm.write_text("7551000")
+
+    def test_alarm_margin_and_idempotence(self):
+        self.apply(self.root)
+        self.assertEqual(int(self.alarm.read_text()), 2325000)
+        with patch.object(Path, "write_text") as write:
+            self.apply(self.root)
+            write.assert_not_called()
+
+    def test_preserve_other_settings(self):
+        for value in ("0", "2100000", "999999999"):
+            self.alarm.write_text(value)
+            self.apply(self.root)
+            self.assertEqual(self.alarm.read_text(), value)
+        self.model.write_text("Other")
+        self.alarm.write_text("7551000")
+        self.apply(self.root)
+        self.assertEqual(self.alarm.read_text(), "7551000")
+
+    def test_unavailable_or_invalid_alarm_is_nonfatal(self):
+        with self.assertLogs(level="WARNING"):
+            with patch.object(Path, "write_text", side_effect=PermissionError):
+                self.apply(self.root)
+            self.alarm.write_text("invalid")
+            self.apply(self.root)
+            self.alarm.unlink()
+            self.apply(self.root)
+        self.assertFalse(self.alarm.exists())
