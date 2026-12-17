@@ -723,8 +723,7 @@ class DotCliTests(unittest.TestCase):
         manifest = json.loads((ROOT / "repositories/official.yml").read_text())
         repositories = {entry["name"]: entry for entry in manifest["repositories"]}
         expected = {
-            "obsidian-general",
-            "obsidian-bnh",
+            "obsidian-main",
             "obsidian-personal",
             "homelab-infra",
             "nvim-config",
@@ -732,6 +731,8 @@ class DotCliTests(unittest.TestCase):
             "vscode-workspaces",
         }
         self.assertEqual(set(repositories), expected)
+        self.assertEqual(repositories["obsidian-main"]["path"], "~/repos/Obsidian/Main")
+        self.assertEqual(repositories["obsidian-main"]["url"], "git@github.com:DovieW/obsidian-main.git")
         supported = {
             "kubuntu-desktop",
             "kubuntu-laptop",
