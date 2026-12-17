@@ -333,8 +333,10 @@ Codex in Herdr. They check other local panes and take per-conversation
 locks while resuming. A local `UserPromptSubmit` hook captures the
 ID once a verified Codex pane receives a prompt, including launches where
 `SessionStart` missed it. Review this hook in Codex `/hooks` if prompted.
-`crl` uses the Codex index and a folder-scoped history lookup to select by
-last-message time.
+`crl` first looks for the latest Codex reconnect instruction in the current
+Herdr pane’s last 200 lines. It prefers that conversation when active in the
+current directory. If unavailable, it selects by last-message time in that
+directory. The duplicate-session checks still apply.
 
 In an already-open client, press Ctrl-Space then `r` after
 applying configuration to reload its local keybindings without stopping agents.

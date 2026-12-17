@@ -73,6 +73,24 @@ sys.stdin.read()
             rollout.write_text("second message", encoding="utf-8")
             self.assertEqual(cache.read(thread, cache.revision(thread)), {})
 
+    def test_crl_prefers_this_panes_last_reconnect_over_newer_messages(self):
+        old = "01234567-1234-1234-1234-012345678901"
+        selected = "01234567-1234-1234-1234-012345678902"
+        output = (f"To reconnect, run:\n  codex resume {old}\n"
+                  f"Disconnected. No turn is running.\nTo reconnect, run:\n  codex resume {selected}\n"
+                  f"❯ codex resume {old}\n")
+        latest = PICKER["latest_in_folder"]
+        chats = {key: ({"id": key, "cwd": str(Path.cwd())}, False) for key in (old, selected)}
+        with patch.dict(os.environ, {"HERDR_PANE_ID": "w29:p1", "HERDR_SOCKET_PATH": "/tmp/test.sock"}), \
+                patch.object(subprocess, "check_output", return_value=output) as read, \
+                patch.dict(latest.__globals__, {"load_chats": Mock(return_value=chats)}):
+            self.assertEqual(latest(None, [Path.cwd()]), selected)
+            self.assertEqual(read.call_args.args[0][:4], ["herdr", "pane", "read", "w29:p1"])
+            read.return_value = f"❯ codex resume {old}\n"
+            self.assertIsNone(PICKER["pane_reconnect_id"]())
+            read.side_effect = subprocess.TimeoutExpired("herdr", 0.5)
+            self.assertIsNone(PICKER["pane_reconnect_id"]())
+
     def test_crl_prefers_message_recency_in_the_exact_directory(self):
         main = PICKER["main"]
         with TemporaryDirectory() as scratch, patch.dict(os.environ, {"XDG_CACHE_HOME": scratch}):
@@ -92,6 +110,7 @@ sys.stdin.read()
             latest = Mock(side_effect=[4, 7])
             app_server = Mock(return_value=nullcontext((None, None)))
             with patch.dict(main.__globals__, {"app_server": app_server, "load_chats": load,
+                                               "pane_reconnect_id": lambda: "nested",
                                                "latest_message_time": latest}), \
                     patch.object(Path, "cwd", return_value=cwd), \
                     patch.object(sys, "argv", ["picker", "--latest-in-cwd"]), \
