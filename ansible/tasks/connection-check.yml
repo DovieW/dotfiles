@@ -105,7 +105,7 @@
     dot_instant_connect_accel:
       [busctl, --user, call, org.kde.kglobalaccel, /kglobalaccel, org.kde.KGlobalAccel]
     dot_instant_connect_action:
-      ['4', io.github.doview.instant-wifi-connect.desktop, _launch, 'Instant Connect', 'Instant Connect']
+      ['4', io.github.doview.instant-wifi-connect.desktop, _launch, 'Instant Menu', 'Instant Menu']
   block:
     - name: Read the current Instant Connect shortcut
       ansible.builtin.command:

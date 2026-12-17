@@ -1,52 +1,55 @@
-function adjustScreenBrightness(direction) {
-    callDBus(
-        "org.kde.Solid.PowerManagement",
-        "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
-        "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
-        "brightnessMax",
-        function (maximum) {
-            callDBus(
-                "org.kde.Solid.PowerManagement",
-                "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
-                "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
-                "brightness",
-                function (current) {
-                    let target = current + direction * maximum / 5;
-                    if (direction < 0) {
-                        const lowBrightness = Math.round(maximum / 5);
-                        const currentPercent = Math.round(current * 100 / maximum);
-                        if (current <= lowBrightness || currentPercent <= 20) {
-                            target = current - Math.max(1, Math.round(maximum / 20));
-                        } else {
-                            target = Math.max(lowBrightness, target);
-                        }
-                    }
-                    target = Math.max(0, Math.min(maximum, target));
-                    callDBus(
-                        "org.kde.Solid.PowerManagement",
-                        "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
-                        "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
-                        "setBrightness",
-                        Math.round(target)
-                    );
-                }
-            );
-        }
-    );
+function adjustScreenBrightness(action) {
+    callDBus("io.github.doview.Panel", "/Panel", "io.github.doview.Panel", "Adjust", action);
 }
+
+for (const action of ["down-small", "up-small"]) {
+    registerShortcut("dot-brightness-" + action, "Panel brightness " + action, "",
+        () => adjustScreenBrightness(action));
+}
+
+// Keep KWin's own Show Desktop action available to the touchpad.
+const hiddenByDesktop = new Map();
+registerShortcut("dot-panel-desktop", "Show laptop desktop", "Meta+D", () => {
+    const screens = workspace.screens;
+    const panel = screens.find(screen => /^(eDP|LVDS|DSI)/i.test(screen.name));
+    const key = workspace.currentDesktop.id + ":" + workspace.currentActivity;
+    const saved = hiddenByDesktop.get(key);
+    if (saved) {
+        hiddenByDesktop.delete(key);
+        for (const w of workspace.stackingOrder) {
+            if (saved.has(String(w.internalId)) && w.minimized &&
+                (!panel || w.output === panel)) w.minimized = false;
+        }
+        return;
+    }
+    if (!panel || screens.length < 2 || workspace.showingDesktop) {
+        callDBus("org.kde.kglobalaccel", "/component/kwin",
+            "org.kde.kglobalaccel.Component", "invokeShortcut", "Show Desktop");
+        return;
+    }
+    const ids = new Set();
+    for (const w of workspace.stackingOrder) {
+        if (!w.normalWindow || w.output !== panel || !w.minimizable || w.minimized ||
+            (!w.onAllDesktops && !w.desktops.some(d => d.id === workspace.currentDesktop.id)) ||
+            (w.activities.length && !w.activities.includes(workspace.currentActivity))) continue;
+        ids.add(String(w.internalId));
+        w.minimized = true;
+    }
+    if (ids.size) hiddenByDesktop.set(key, ids);
+});
 
 registerShortcut(
     "dot-brightness-down",
     "Decrease Screen Brightness (5% at 20% and below)",
     "Monitor Brightness Down",
-    function () { adjustScreenBrightness(-1); }
+    function () { adjustScreenBrightness("down"); }
 );
 
 registerShortcut(
     "dot-brightness-up",
     "Increase Screen Brightness by 20%",
     "Monitor Brightness Up",
-    function () { adjustScreenBrightness(1); }
+    function () { adjustScreenBrightness("up"); }
 );
 
 const minimizedRemmina = new Map();

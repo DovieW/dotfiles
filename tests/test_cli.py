@@ -3343,7 +3343,7 @@ else:
         self.assertIn("FreeFloating=true", runners)
         self.assertIn("_launch=Alt+Space\\tAlt+F2", shortcuts)
         self.assertIn("activate application launcher=Meta\\tAlt+F1", shortcuts)
-        self.assertIn("Show Desktop=Meta+D", shortcuts)
+        self.assertIn("dot-panel-desktop=Meta+D", shortcuts)
         self.assertIn("Window Close=Meta+Q\\tAlt+F4", shortcuts)
         self.assertIn("Window Maximize=Meta+Up\\tMeta+PgUp", shortcuts)
         self.assertIn("Window Quick Tile Top=,Meta+Up", shortcuts)
@@ -3582,10 +3582,8 @@ else:
         hardware_keys = (
             ROOT / "config/kwin/dot-hardware-keys/contents/code/main.js"
         ).read_text()
-        self.assertIn('"brightnessMax"', hardware_keys)
-        self.assertIn("direction * maximum / 5", hardware_keys)
-        self.assertIn("currentPercent <= 20", hardware_keys)
-        self.assertIn("Math.round(maximum / 20)", hardware_keys)
+        self.assertIn("io.github.doview.Panel", hardware_keys)
+        self.assertIn('props["IsInternal"]', (ROOT / "scripts/dot-panel").read_text())
         self.assertIn("dot-hardware-keysEnabled=true", kwin)
         self.assertIn('"dot-hardware-keys": Path.home()', cli)
         self.assertIn('".config/plasmaparc"', cli)

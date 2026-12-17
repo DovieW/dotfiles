@@ -1,6 +1,23 @@
-# Instant Connect
+# Instant Menu
 
-Search the Start menu for **Instant Connect**. Click a Wi-Fi network or paired
+Press **Fn+F8** on the IdeaPad or search for **Instant Menu**. The launcher
+keeps its original desktop ID and command. Desktop Mods owns the menu and
+connection handling. Dotfiles provides the system tools and shortcuts.
+
+Use Displays to extend, mirror, choose one screen or move the previously active
+window. Confirm layout changes within 15 seconds. The external pin affects the
+frontmost external window. End presentation releases the temporary power,
+notification and CopyQ changes. Customize reorders or hides sections.
+
+With the panel and an external monitor active, Meta+D toggles laptop windows.
+Four-finger gestures retain the global KDE action and Remmina exception.
+Hardware brightness keys target only the built-in screen via a session D-Bus
+helper. Shift uses one-point steps, including when the keyd helper intercepts
+the keys during a remote session.
+
+## Instant Connect
+
+Click a Wi-Fi network or paired
 Bluetooth device to connect immediately.
 If the selected laptop radio is off, Instant Connect turns it on before connecting.
 
@@ -9,8 +26,7 @@ network or device is connected. Instant Connect remembers this setting and
 keeps the window open if a connection fails.
 
 - **Wi-Fi** scans and activates the selected saved NetworkManager profile. This
-  can switch the active Wi-Fi connection. Add future choices to `NETWORKS` in
-  the script using saved profile UUIDs from `nmcli connection show`.
+  can switch the active Wi-Fi connection. Manage profiles in NetworkManager.
 - **Bluetooth** lists devices already paired in System Settings. Use Refresh
   devices after pairing another device. If the first attempt fails, the launcher
   clears the selected device's connection and retries. If Bluetooth stays busy,

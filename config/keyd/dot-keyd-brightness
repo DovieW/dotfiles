@@ -2,17 +2,9 @@
 set -eu
 
 case "${1:-}" in
-  down|up)
+  down|up|down-small|up-small)
     component=kwin
     action="dot-brightness-$1"
-    ;;
-  down-small)
-    component=org_kde_powerdevil
-    action='Decrease Screen Brightness Small'
-    ;;
-  up-small)
-    component=org_kde_powerdevil
-    action='Increase Screen Brightness Small'
     ;;
   *) exit 2 ;;
 esac

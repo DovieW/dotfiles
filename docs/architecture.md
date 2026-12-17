@@ -447,7 +447,7 @@ Nemo remains available, alongside Thunar and GNOME Files (Nautilus).
 Meta opens Kickoff. Alt+Space opens a centered KRunner
 instance whose Applications provider is the only enabled runner. The panel's
 screen-edge highlight is disabled and its pointer activation delay is zero.
-Meta+D and Plasma's native four-finger downward gesture expose the desktop.
+Meta+D exposes just the laptop desktop when extended. The four-finger downward gesture retains KDE’s global action and its Remmina exception.
 KWin removes the entire system frame from maximized windows while retaining
 Windows-style minimize, maximize, and close controls on floating windows.
 Chrome and Obsidian are surgically configured to use native system frames, so
