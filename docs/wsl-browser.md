@@ -131,6 +131,14 @@ mode on follow-up starts; the command won't restart a live session to switch
 modes. Stopping closes tabs. Persistent profiles retain site data across
 restarts, though a site can expire its session or require authentication again.
 
+Visible persistent browsers request GNOME Libsecret and allow Chrome to offer
+to save passwords after a successful login. Chrome settings, site exceptions,
+and managed policies still apply. Keep the WSL keyring unlocked. Chrome can
+fall back to basic storage when Libsecret is unavailable. Only save passwords
+in profiles you trust all participating automation to use. Temporary and
+headless sessions retain the automation defaults. Changes take effect when the
+last participant stops the browser and it launches again.
+
 New sessions launch Chrome with `--force-prefers-no-reduced-motion`, so sites
 see `prefers-reduced-motion: no-preference` without changing OS settings.
 

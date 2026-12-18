@@ -76,6 +76,7 @@ class WslBrowserTests(unittest.TestCase):
             if command == "start":
                 self.assertNotIn(session, daemons)
                 self.assertEqual("--isolated" in args, bool(daemons))
+                self.assertEqual("--ignoreDefaultChromeArg=--enable-automation" in args, not daemons)
                 self.assertIn("--chromeArg=--profile-directory=policy-checks", args)
                 self.assertIn("--chromeArg=--force-prefers-no-reduced-motion", args)
                 self.assertIn("--headless=false" if kwargs.get("visible") else "--headless=true", args)
@@ -109,6 +110,18 @@ class WslBrowserTests(unittest.TestCase):
             self.execute("stop", env, *second)
             self.assertIn("Running sessions: 1", self.execute("show", env))
             self.assertEqual(sum(call.args[1] == "start" for call in cli.call_args_list), 2)
+
+    def test_password_offer_only_for_visible_persistent_profiles(self):
+        env = self.create(self.home, "Login", "Prompt test")
+        for flags in ([], ["--temporary"], ["--invisible"], ["--temporary", "--invisible"]):
+            with self.subTest(flags=flags), patch.object(browser, "devtools", return_value="daemon is not running") as cli:
+                self.execute("start", env, "--chat-id", "chat-first", *flags)
+                args = next(c.args for c in cli.call_args_list if c.args[1] == "start")
+                for option in ("--ignoreDefaultChromeArg=--enable-automation",
+                               "--ignoreDefaultChromeArg=--password-store=basic",
+                               "--ignoreDefaultChromeArg=--use-mock-keychain",
+                               "--chromeArg=--password-store=gnome-libsecret"):
+                    self.assertEqual(option in args, not flags)
 
     def test_existing_temporary_session_is_never_replaced_and_failed_restart_preserves_profile(self):
         env = self.create(self.home, "Review", "Editing")

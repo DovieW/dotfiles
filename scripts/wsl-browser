@@ -488,6 +488,15 @@ def start(db, env, args):
             ]
             if not args.temporary:
                 launch.extend(["--chromeArg=--remote-debugging-port=0", "--chromeArg=--remote-debugging-address=127.0.0.1"])
+                if not args.invisible:
+                    # Chrome suppresses its save-password bubble under --enable-automation.
+                    # Keep the debugging transport and use the user's Linux keyring.
+                    launch.extend([
+                        "--ignoreDefaultChromeArg=--enable-automation",
+                        "--ignoreDefaultChromeArg=--password-store=basic",
+                        "--ignoreDefaultChromeArg=--use-mock-keychain",
+                        "--chromeArg=--password-store=gnome-libsecret",
+                    ])
             if proxy:
                 launch.append(f"--proxyServer={proxy}")
             try:
