@@ -75,7 +75,7 @@ class WslBrowserTests(unittest.TestCase):
                         else "chrome-devtools-mcp daemon is not running.")
             if command == "start":
                 self.assertNotIn(session, daemons)
-                self.assertIn("--isolated", args)
+                self.assertEqual("--isolated" in args, bool(daemons))
                 self.assertIn("--chromeArg=--profile-directory=policy-checks", args)
                 self.assertIn("--chromeArg=--force-prefers-no-reduced-motion", args)
                 self.assertIn("--headless=false" if kwargs.get("visible") else "--headless=true", args)
@@ -92,7 +92,10 @@ class WslBrowserTests(unittest.TestCase):
             second = "--chat-id", "chat-second"
             with self.assertRaisesRegex(browser.Error, "no running session"):
                 self.execute("run", *second, env, "list_pages")
-            self.assertIn("(headless)", self.execute("start", env, *second, "--invisible"))
+            with self.assertRaisesRegex(browser.Error, "busy"):
+                self.execute("start", env, *second)
+            self.assertIn("busy", self.execute("status", env, *second))
+            self.assertIn("(headless)", self.execute("start", env, *second, "--temporary", "--invisible"))
             self.assertIn("(headless)", self.execute("start", env, *second, "--invisible"))
             with self.assertRaisesRegex(browser.Error, "already running"):
                 self.execute("start", env, *second)
@@ -102,6 +105,28 @@ class WslBrowserTests(unittest.TestCase):
             self.execute("stop", env, *second)
             self.assertIn("Running sessions: 1", self.execute("show", env))
             self.assertEqual(sum(call.args[1] == "start" for call in cli.call_args_list), 2)
+
+    def test_existing_temporary_session_is_never_replaced_and_failed_restart_preserves_profile(self):
+        env = self.create(self.home, "Review", "Editing")
+        args = env, "--chat-id", "original"
+        with patch.object(browser, "devtools", return_value="daemon is not running"):
+            self.execute("start", *args, "--temporary")
+        with patch.object(browser, "devtools", return_value='daemon is running. args=["--no-headless"]') as cli:
+            self.assertIn("Profile: temporary", self.execute("start", *args))
+            self.assertEqual([call.args[1] for call in cli.call_args_list], ["status"])
+        with patch.object(browser, "devtools", return_value="daemon is not running"):
+            self.execute("stop", *args)
+            self.execute("start", *args)
+            self.execute("stop", *args)
+        prefs = browser.persistent_root(env) / "review/Preferences"
+        prefs.write_text('{"test":true}')
+        with patch.object(browser, "devtools", side_effect=[
+            "daemon is not running", browser.Error("launch failed"), "daemon is not running",
+        ]):
+            with self.assertRaisesRegex(browser.Error, "launch failed"):
+                self.execute("start", env, "--chat-id", "fork")
+        self.assertEqual(prefs.read_text(), '{"test":true}')
+        self.assertIsNone(browser.profile_owner(self.db, env))
 
     def test_open_reuses_loopback_forward_and_stop_cleans_only_current_chat(self):
         env = self.create(self.home, "Local dev", "Read-only")
@@ -125,7 +150,7 @@ class WslBrowserTests(unittest.TestCase):
         with patch.object(browser, "ssh_forward", side_effect=ssh) as ssh_mock, \
                 patch.object(browser, "devtools", return_value="daemon is not running") as cli:
             self.execute("start", *first)
-            self.execute("start", *second)
+            self.execute("start", *second, "--temporary")
             cli.return_value = 'daemon is running. args=["--no-headless"]'
             self.execute("open", *first, "https://example.com/", "--background")
             ssh_mock.assert_not_called()
@@ -197,5 +222,20 @@ class WslBrowserTests(unittest.TestCase):
             entries = bookmarks["roots"]["bookmark_bar"]["children"]
             self.assertEqual([(entry["name"], entry["url"]) for entry in entries], [("Project docs", url)])
             self.execute("stop", *args)
-            self.assertFalse(directory.exists())
+            prefs = directory / "repo-browser/Preferences"
+            prefs.write_text('{"test":true}')
+            cli.reset_mock()
+            self.execute("start", env, "--chat-id", "fork")
+            launch = next(call.args for call in cli.call_args_list if call.args[1] == "start")
+            self.assertIn(f"--userDataDir={directory}", launch)
+            self.assertEqual(prefs.read_text(), '{"test":true}')
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            cli.reset_mock()
+            self.execute("start", *args, "--temporary")
+            launch = next(call.args for call in cli.call_args_list if call.args[1] == "start")
+            temp = Path(next(arg.split("=", 1)[1] for arg in launch if arg.startswith("--userDataDir=")))
+            self.assertTrue(temp.exists())
+            self.execute("stop", *args)
+            self.assertFalse(temp.exists())
+            self.assertTrue(directory.exists())
             self.assertEqual(self.execute("bookmarks", "list", env), f"Project docs\t{url}\n")

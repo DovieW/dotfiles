@@ -35,8 +35,15 @@ dotfiles wsl-browser create --name "Admin portal checks" \
 ```
 
 Use the printed environment ID. Set `--path` explicitly when an SSH shell's
-working directory is not the project. Reusing an environment does not share
-its browser sessions. Each chat gets its own named, temporary Chrome profile.
+working directory is not the project. Each environment has one persistent Chrome profile.
+Use the same environment for a fork that needs the same account. Choose a
+different environment for a different account or trust boundary. Only one
+chat can use that profile at once. If busy, wait for the owning chat to stop.
+Never take over another chat's session.
+
+For disposable browsing, pass `start --temporary`. This opens a separate
+chat profile whose data is discarded on stop. Sessions started before this
+change remain temporary. Check `status` before closing one.
 
 ## Maintain the bookmarks bar
 
@@ -50,10 +57,8 @@ Agents can curate stable links essential to the environment, such as project
 docs or the repository home, without asking first. Adding an existing URL
 renames it. Don't save temporary forwarded ports, sign-in links, or URLs
 containing credentials. Bookmarks persist in the private environment registry
-and appear in Chrome's native bookmarks bar when a new session starts. Existing
-sessions are not restarted, and Chrome UI edits are not synced back. Use the
-CLI to save changes for future sessions. Session cleanup still removes the
-temporary profile, including its browsing data and sign-ins.
+and seed Chrome's native bar on first profile creation. Later registry changes
+apply to fresh profiles. Existing Chrome preferences and bookmarks stay intact.
 
 ## Start and use a session
 
@@ -75,7 +80,8 @@ environment ID for `run`. It does not accept a session override. `find`,
 `start` opens a visible WSLg window by default. Agents use `start --invisible`
 for headless Chrome only when the user explicitly requests it. Use the same
 mode on follow-up starts; the command won't restart a live session to switch
-modes. Stopping and starting in a different mode loses sign-in and tabs.
+modes. Stopping closes tabs. Persistent profiles retain site data across
+restarts, though a site can expire its session or require authentication again.
 
 New sessions launch Chrome with `--force-prefers-no-reduced-motion`, so sites
 see `prefers-reduced-motion: no-preference` without changing OS settings.
@@ -106,7 +112,7 @@ environment reuse it for the same remote port. `status` shows the local port
 and whether the SSH forward is running; a running forward doesn't mean the
 application is healthy. Use `open` again to reconnect a dropped forward.
 
-When finished, stop the browser and its forwards unless the user asks to keep
+After the entire task, including follow-up edits and review, stop the browser and its forwards unless the user asks to keep
 them open. Run `stop` even if Chrome already exited so it also removes the
 forward. Stop only your own session.
 
@@ -119,8 +125,22 @@ credential-free URL and explicit port. Check the route from the shell in WSL;
 SSH may not inherit the desktop shell's proxy settings. Do not copy cookies or
 profiles between sessions, or expose sign-in URLs, tokens, or auth headers.
 
+Chrome keeps sensitive state in the private directory
+`~/.local/state/wsl-browser/profile-<environment-id>/`. Keep it out of source
+control and sync. Use Chrome's site data controls to clear saved sign-ins.
+
 The registry is local to the WSL user at `~/.local/state/wsl-browser/`. It
 stores metadata, not browsing data or credentials. Chat IDs tell the wrapper
 which session to use; they are not an access-control boundary between processes
 running as the same WSL user. Only use your own chat ID. There is no cross-chat
 attach command.
+
+## Why one profile per environment
+
+A review followed by a fork and an edit required three sign-ins. The WSL browser
+and SSH guides can use Chrome's existing user data directory option through
+the same DevTools CLI. This preserves keyboard and visible sign-in workflows
+without a new package, license, service or profile copy. One registry entry
+per environment tracks exclusive use. A busy profile means waiting or asking
+for a temporary session. Revisit that tradeoff if parallel authenticated work
+becomes routine or profile disk use becomes excessive.

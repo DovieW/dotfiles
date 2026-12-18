@@ -723,8 +723,7 @@ class DotCliTests(unittest.TestCase):
         manifest = json.loads((ROOT / "repositories/official.yml").read_text())
         repositories = {entry["name"]: entry for entry in manifest["repositories"]}
         expected = {
-            "obsidian-general",
-            "obsidian-bnh",
+            "obsidian-main",
             "obsidian-personal",
             "homelab-infra",
             "nvim-config",
@@ -732,6 +731,9 @@ class DotCliTests(unittest.TestCase):
             "vscode-workspaces",
         }
         self.assertEqual(set(repositories), expected)
+        self.assertEqual(repositories["obsidian-main"]["path"], "~/repos/obsidian-main")
+        self.assertEqual(repositories["obsidian-personal"]["path"], "~/repos/obsidian-personal")
+        self.assertEqual(repositories["obsidian-main"]["url"], "git@github.com:DovieW/obsidian-main.git")
         supported = {
             "kubuntu-desktop",
             "kubuntu-laptop",
@@ -3342,7 +3344,7 @@ else:
         self.assertIn("FreeFloating=true", runners)
         self.assertIn("_launch=Alt+Space\\tAlt+F2", shortcuts)
         self.assertIn("activate application launcher=Meta\\tAlt+F1", shortcuts)
-        self.assertIn("Show Desktop=Meta+D", shortcuts)
+        self.assertIn("dot-panel-desktop=Meta+D", shortcuts)
         self.assertIn("Window Close=Meta+Q\\tAlt+F4", shortcuts)
         self.assertIn("Window Maximize=Meta+Up\\tMeta+PgUp", shortcuts)
         self.assertIn("Window Quick Tile Top=,Meta+Up", shortcuts)
@@ -3581,10 +3583,8 @@ else:
         hardware_keys = (
             ROOT / "config/kwin/dot-hardware-keys/contents/code/main.js"
         ).read_text()
-        self.assertIn('"brightnessMax"', hardware_keys)
-        self.assertIn("direction * maximum / 5", hardware_keys)
-        self.assertIn("currentPercent <= 20", hardware_keys)
-        self.assertIn("Math.round(maximum / 20)", hardware_keys)
+        self.assertIn("io.github.doview.Panel", hardware_keys)
+        self.assertIn('props["IsInternal"]', (ROOT / "scripts/dot-panel").read_text())
         self.assertIn("dot-hardware-keysEnabled=true", kwin)
         self.assertIn('"dot-hardware-keys": Path.home()', cli)
         self.assertIn('".config/plasmaparc"', cli)

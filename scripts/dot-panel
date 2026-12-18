@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""Short-lived session service for typed, serialized PowerDevil panel requests."""
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+SERVICE = "io.github.doview.Panel"
+POWER = "org.kde.ScreenBrightness"
+ROOT = "/org/kde/ScreenBrightness"
+DISPLAY = POWER + ".Display"
+
+
+def target(current, maximum, action):
+    direction = 1 if action.startswith("up") else -1
+    floor = round(maximum / 5)
+    step = max(1, round(maximum / 5))
+    if action.endswith("-small"):
+        step = max(1, round(maximum / 100))
+    elif direction < 0:
+        if round(current * 100 / maximum) <= 20:
+            step = max(1, round(maximum / 20))
+        else:
+            step = min(step, current - floor)
+    return max(0, min(maximum, current + direction * step))
+
+
+class Panel(dbus.service.Object):
+    timer = None
+
+    @dbus.service.method(SERVICE, in_signature="s", out_signature="")
+    def Adjust(self, action):
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add_seconds(30, loop.quit)
+        if action not in ("up", "down", "up-small", "down-small"):
+            return
+        root = bus.get_object(POWER, ROOT)
+        for name in root.Get(POWER, "DisplaysDBusNames", dbus_interface=dbus.PROPERTIES_IFACE):
+            output = bus.get_object(POWER, ROOT + "/" + name)
+            props = output.GetAll(DISPLAY, dbus_interface=dbus.PROPERTIES_IFACE)
+            if props["IsInternal"] and props["MaxBrightness"] > 0:
+                value = target(int(props["Brightness"]), int(props["MaxBrightness"]), action)
+                output.SetBrightness(dbus.Int32(value), dbus.UInt32(0), dbus_interface=DISPLAY)
+                return
+
+
+if __name__ == "__main__":
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    loop = GLib.MainLoop()
+    panel = Panel(dbus.service.BusName(SERVICE, bus), "/Panel")
+    loop.run()

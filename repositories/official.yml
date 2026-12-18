@@ -2,21 +2,15 @@
   "schema_version": 1,
   "repositories": [
     {
-      "name": "obsidian-general",
-      "url": "git@github.com:DovieW/obsidian-general.git",
-      "path": "~/repos/Obsidian/General",
-      "profiles": ["kubuntu-laptop", "kubuntu-desktop", "windows-host", "wsl-personal", "wsl-work"]
-    },
-    {
-      "name": "obsidian-bnh",
-      "url": "git@github.com:DovieW/obsidian-bnh.git",
-      "path": "~/repos/Obsidian/BnH",
+      "name": "obsidian-main",
+      "url": "git@github.com:DovieW/obsidian-main.git",
+      "path": "~/repos/obsidian-main",
       "profiles": ["kubuntu-laptop", "kubuntu-desktop", "windows-host", "wsl-personal", "wsl-work"]
     },
     {
       "name": "obsidian-personal",
       "url": "git@github.com:DovieW/obsidian-personal.git",
-      "path": "~/repos/Obsidian/Personal",
+      "path": "~/repos/obsidian-personal",
       "profiles": ["kubuntu-laptop", "kubuntu-desktop", "windows-host", "wsl-personal"]
     },
     {

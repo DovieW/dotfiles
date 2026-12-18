@@ -42,6 +42,9 @@ def registry():
                 environment TEXT NOT NULL, chat TEXT NOT NULL,
                 id TEXT NOT NULL UNIQUE, PRIMARY KEY(environment, chat)
             );
+            CREATE TABLE IF NOT EXISTS profile_owners (
+                environment TEXT PRIMARY KEY, session TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS forwards (
                 session TEXT NOT NULL, remote_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
                 PRIMARY KEY(session, remote_port)
@@ -168,9 +171,25 @@ def remove_seeded_profile(session):
         shutil.rmtree(root)
 
 
-def seed_profile(session, name, bookmarks):
-    root = browser_runtime() / f"profile-{session}"
+def profile_owner(db, environment):
+    row = db.execute("SELECT session FROM profile_owners WHERE environment = ?", (environment,)).fetchone()
+    return row["session"] if row else None
+
+
+def persistent_root(environment):
+    root = Path.home() / ".local/state/wsl-browser" / f"profile-{environment}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise Error("Chrome profile directory must be private and owned by you.")
+    return root
+
+
+def seed_profile(root, name, bookmarks):
     profile = root / name
+    if profile.is_symlink():
+        raise Error("Chrome profile must not be a symlink.")
+    if profile.exists():
+        return root  # Never overwrite Chrome's own preferences or bookmarks.
     profile.mkdir(mode=0o700, parents=True)
     # Chrome preference and bookmark files are initialized before Chrome opens the profile.
     roots = {
@@ -205,10 +224,19 @@ def start(db, env, args):
         )
         session = session_id(db, args)
         mode = live_mode(session)
+        owner = profile_owner(db, env["id"])
+        if mode and owner == session and args.temporary:
+            raise Error("Stop your persistent session before starting a temporary one.")
         requested_mode = "headless" if args.invisible else "visible"
         if mode and (mode != requested_mode or proxy):
             raise Error("Session is already running. Stop it explicitly before changing mode or proxy.")
         if mode is None:
+            if not args.temporary:
+                if owner and owner != session and live_mode(owner):
+                    raise Error("Environment profile is busy in another chat. Wait for it to stop before retrying.")
+                db.execute("INSERT OR REPLACE INTO profile_owners VALUES (?, ?)", (env["id"], session))
+            elif owner == session:
+                db.execute("DELETE FROM profile_owners WHERE session = ?", (session,))
             mode = requested_mode
             profile = re.sub(r"[^a-z0-9]+", "-", env["name"].lower()).strip("-")[:60] or "workload"
             bookmarks = db.execute(
@@ -224,8 +252,10 @@ def start(db, env, args):
             if proxy:
                 launch.append(f"--proxyServer={proxy}")
             try:
-                if bookmarks:
-                    launch.append(f"--userDataDir={seed_profile(session, profile, bookmarks)}")
+                if not args.temporary or bookmarks:
+                    root = (browser_runtime() / f"profile-{session}" if args.temporary
+                            else persistent_root(env["id"]))
+                    launch.append(f"--userDataDir={seed_profile(root, profile, bookmarks)}")
                 else:
                     launch.append("--isolated")
                 devtools(session, *launch, visible=not args.invisible)
@@ -237,6 +267,7 @@ def start(db, env, args):
                 remove_seeded_profile(session)
                 raise
     print(f"Session: {session} ({mode})")
+    print("Profile:", "persistent" if profile_owner(db, env["id"]) == session else "temporary")
 
 
 def session_id(db, args):
@@ -396,6 +427,13 @@ def operate(db, args):
             mode = live_mode(session) if session else None
             if args.action == "status":
                 print(f"Session: {session or '(none)'} ({mode or 'stopped'})")
+                owner = profile_owner(db, env["id"])
+                if mode:
+                    print("Profile:", "persistent" if owner == session else "temporary")
+                elif owner and owner != session and live_mode(owner):
+                    print("Profile: busy in another chat")
+                else:
+                    print("Profile: persistent on next start")
                 for row in db.execute("SELECT remote_port, local_port FROM forwards WHERE session = ?", (session,)):
                     active = forward_alive(forward_socket(session, row["remote_port"]))
                     print(f"  Forward: 127.0.0.1:{row['local_port']} -> dovw:{row['remote_port']}"
@@ -409,6 +447,7 @@ def operate(db, args):
                     devtools(session, "stop")
                 else:
                     print("Session is already stopped; forwards cleaned up.")
+                db.execute("DELETE FROM profile_owners WHERE session = ?", (session,))
                 remove_seeded_profile(session)
             elif mode is None:
                 raise Error("This chat has no running session for this environment; use start.")
@@ -451,7 +490,7 @@ def parser():
     for action, help_text in [
         ("start", "start or reuse this chat's Chrome session"),
         ("status", "check this chat's session without starting Chrome"),
-        ("stop", "close this chat's session, temporary profile, and forwards"),
+        ("stop", "close this chat's session and forwards, keeping persistent data"),
         ("open", "open a URL in this chat's live browser, optionally forwarding from dovw"),
         ("run", "run a Chrome DevTools tool in this chat's live session"),
     ]:
@@ -459,6 +498,8 @@ def parser():
         command.add_argument("--chat-id", required=True, type=nonempty)
         command.add_argument("environment")
         if action == "start":
+            command.add_argument("--temporary", action="store_true",
+                                 help="use a disposable chat profile instead of the environment profile")
             command.add_argument("--invisible", action="store_true",
                                  help="run Chrome headless instead of showing the default WSLg window")
             command.add_argument("--proxy", help="approved credential-free WSL proxy URL")
