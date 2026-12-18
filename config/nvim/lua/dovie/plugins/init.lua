@@ -369,8 +369,8 @@ return {
     dependencies = { "nvim-lua/plenary.nvim" },
     opts = function()
       local workspaces = {}
-      local vault_root = vim.fn.expand("~/repos/Obsidian")
-      for _, path in ipairs(vim.fn.globpath(vault_root, "*", false, true)) do
+      local vault_root = vim.fn.expand("~/repos")
+      for _, path in ipairs(vim.fn.globpath(vault_root, "obsidian-*", false, true)) do
         if vim.fn.isdirectory(path .. "/.obsidian") == 1 then
           table.insert(workspaces, { name = vim.fn.fnamemodify(path, ":t"), path = path })
         end

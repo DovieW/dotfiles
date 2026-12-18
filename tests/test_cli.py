@@ -731,7 +731,8 @@ class DotCliTests(unittest.TestCase):
             "vscode-workspaces",
         }
         self.assertEqual(set(repositories), expected)
-        self.assertEqual(repositories["obsidian-main"]["path"], "~/repos/Obsidian/Main")
+        self.assertEqual(repositories["obsidian-main"]["path"], "~/repos/obsidian-main")
+        self.assertEqual(repositories["obsidian-personal"]["path"], "~/repos/obsidian-personal")
         self.assertEqual(repositories["obsidian-main"]["url"], "git@github.com:DovieW/obsidian-main.git")
         supported = {
             "kubuntu-desktop",
