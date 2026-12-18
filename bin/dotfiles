@@ -13367,7 +13367,8 @@ def build_parser() -> argparse.ArgumentParser:
     ], cwd=ROOT))
     playwright = sub.add_parser("playwright", help="manage Playwright access to local Chrome")
     playwright.add_argument("arguments", nargs=argparse.REMAINDER)
-    wsl_browser = sub.add_parser("wsl-browser", help="find and manage isolated WSL browser sessions")
+    sub.add_parser("github", help="check GitHub identity and access").add_argument("arguments", nargs=argparse.REMAINDER)
+    wsl_browser = sub.add_parser("wsl-browser", help="manage WSL browser workspaces and sessions")
     wsl_browser.add_argument("arguments", nargs=argparse.REMAINDER)
     bootstrap = sub.add_parser("bootstrap", aliases=["install"])
     bootstrap.add_argument("--profile", required=True)
@@ -13752,6 +13753,7 @@ def main() -> int:
             "browser-mods": "browser-mods-policy",
             "playwright": "playwright-chrome",
             "wsl-browser": "wsl-browser",
+            "github": "github-routing",
         }
         if len(sys.argv) > 1 and sys.argv[1] in local_commands:
             script = str(ROOT / "scripts" / local_commands[sys.argv[1]])

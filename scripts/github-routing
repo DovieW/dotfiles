@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Use account-specific GitHub CLI credentials for configured repository owners."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+CONFIG = Path.home() / ".config/dotfiles/github.json"
+ROUTES = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+OWNERS = {owner.lower(): account for owner, account in ROUTES.get("owners", {}).items()}
+
+
+def capture(argv, **kwargs):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=30, **kwargs)
+
+
+def owner_of(value):
+    match = re.fullmatch(r"(?:(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/))?([\w.-]+)/[\w.-]+/?", value, re.I)
+    return match[1].lower() if match else None
+
+
+def account_env(account):
+    # Never change the global active login. Verify the resolved identity before use.
+    env = os.environ.copy()
+    for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST"):
+        env.pop(key, None)
+    token = capture(["gh", "auth", "token", "--hostname", "github.com", "--user", account], env=env)
+    if token.returncode or not token.stdout.strip():
+        raise RuntimeError(f"Missing GitHub login for {account}. Use gh auth login --hostname github.com --web.")
+    env["GH_TOKEN"] = token.stdout.strip()
+    who = capture(["gh", "api", "--hostname", "github.com", "user", "--jq", ".login"], env=env)
+    if who.returncode or who.stdout.strip().lower() != account.lower():
+        raise RuntimeError(f"Could not verify GitHub identity for {account}. Run dot github doctor.")
+    return env
+
+
+def credential(action):
+    fields = dict(line.rstrip("\r\n").split("=", 1) for line in sys.stdin if "=" in line)
+    if action != "get":
+        return
+    owner = owner_of(fields.get("path", ""))
+    if fields.get("host") != "github.com" or fields.get("protocol") != "https" or owner not in OWNERS:
+        raise RuntimeError("Unrecognized GitHub credential request.")
+    account = OWNERS[owner]
+    if fields.get("username", account).lower() != account.lower():
+        raise RuntimeError("Git username conflicts with owner routing.")
+    env = account_env(account)
+    print("username=" + account + "\npassword=" + env["GH_TOKEN"] + "\n")
+
+
+def requested_repo(args):
+    if not args or args[0] in ("auth", "config", "extension", "alias", "help"):
+        return None
+    for index, arg in enumerate(args):
+        if arg in ("--repo", "-R") and len(args) > index+1:
+            return args[index+1]
+        if arg.startswith("-R") and len(arg)>2 and arg[2] != "=":
+            return arg[2:]
+        if arg.startswith(("--repo=", "-R=")):
+            return arg.split("=", 1)[1]
+    if args[0] == "api":
+        for arg in args[1:]:
+            match = re.match(r"^/?repos/([\w.-]+/[\w.-]+)(?:[/?]|$)", arg)
+            if match:
+                return match[1]
+        return None
+    if args[:2] in (["repo", "clone"], ["repo", "view"], ["repo", "fork"]) and len(args) > 2 and not args[2].startswith("-"):
+        return args[2]
+    if args[0] in ("pr", "repo", "issue", "run", "workflow", "release"):
+        return os.environ.get("GH_REPO") or capture(["git", "remote", "get-url", "origin"]).stdout.strip()
+    return None
+
+
+def route(args):
+    account = OWNERS.get(owner_of(requested_repo(args) or ""))
+    env = None
+    if account and os.environ.get("GH_HOST", "github.com") == "github.com" and "--hostname" not in args and "-H" not in args:
+        if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
+            env = account_env(account)
+    return subprocess.call(["gh", *args], env=env)
+
+
+def doctor(repos):
+    active = capture(["gh", "api", "--hostname", "github.com", "user", "--jq", ".login"])
+    report = dict(effective=active.stdout.strip() if not active.returncode else "unavailable",
+                  override=any(os.environ.get(k) for k in ("GH_TOKEN", "GITHUB_TOKEN")), repositories={})
+    if not repos:
+        print(json.dumps(dict(report, error="No repository checks configured.")))
+        return 1
+    for repo in repos:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo):
+            raise RuntimeError("Expected OWNER/REPOSITORY.")
+        account = OWNERS.get(owner_of(repo))
+        row = report["repositories"][repo] = dict(account=account)
+        if not account:
+            row["error"] = "unmapped owner"
+            continue
+        try:
+            env = account_env(account)
+            check = capture(["gh", "api", "--include", "repos/" + repo, "--jq", ".permissions.pull"], env=env)
+            result = check.stdout + check.stderr
+            if re.search(r"(?im)^x-github-sso:\s*required|requires.*SAML SSO", result):
+                row["error"] = "SSO required. Open the organization's SSO page in its work browser."
+            elif check.returncode:
+                row["error"] = ("access denied or repository missing" if re.search("HTTP [45]|HTTP/[^ ]+ [45]", result)
+                                else "API transport failure")
+            else:
+                row["api"] = True
+            git_env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+            row["git"] = not capture(["git", "ls-remote", "https://github.com/" + repo + ".git", "HEAD"],
+                                     env=git_env).returncode
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            row["error"] = str(exc) if isinstance(exc, RuntimeError) else "timeout"
+    ssh = Path.home() / ".ssh/config"
+    report["ssh_aliases"] = re.findall(r"(?im)^Host\s+([\w.-]*github[\w.-]*)\s*$", ssh.read_text()) if ssh.exists() else []
+    print(json.dumps(report, indent=2))
+    return int(any(not row.get("git") or not row.get("api") for row in report["repositories"].values()))
+
+
+def main(argv):
+    if argv[:1] == ["credential"]:
+        if len(argv) != 2 or sys.stdin.isatty() or sys.stdout.isatty():
+            raise RuntimeError("This command is reserved for Git credential requests.")
+        credential(argv[1])
+        return 0
+    if argv[:1] == ["gh"]:
+        return route(argv[1:])
+    parser = argparse.ArgumentParser(prog="dot github")
+    parser.add_argument("action", choices=["doctor"])
+    parser.add_argument("repositories", nargs="*")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    return doctor(args.repositories or ROUTES.get("checks", []))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        if sys.argv[1:3] == ["credential", "get"]:
+            print("quit=1")
+        print(str(exc) if isinstance(exc, RuntimeError) else "GitHub command unavailable or timed out.", file=sys.stderr)
+        sys.exit(1)

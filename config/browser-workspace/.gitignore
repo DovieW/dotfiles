@@ -1,0 +1,4 @@
+results/
+.env*
+*.har
+*.trace

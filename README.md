@@ -131,7 +131,7 @@ credentials, and applies the selected profile. It links the canonical CLI to
 dotfiles
 ```
 
-For isolated browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
+For managed browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
 It finds saved environments by repository, folder, or description and opens
 a visible WSLg Chrome window by default. Use `--invisible` only on request.
 
