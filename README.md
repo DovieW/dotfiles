@@ -188,6 +188,17 @@ dotfiles clipboard                     # verify CopyQ history and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
 
+### Printing and scanning
+
+Both Kubuntu profiles include CUPS, Avahi, KDE Print Manager, IPP over USB,
+SANE AirScan and Skanpage. Queues and default printers stay local.
+
+Once the Epson ET-8550 is on the same network, check `lpstat -e` for printing
+and `airscan-discover` for scanning. Use **System Settings → Printers** to add
+a persistent driverless IPP queue if needed. For documents, set
+`lpoptions -p QUEUE -o fit-to-page=true` with the actual Epson queue name
+and check the print preview. Open **Skanpage** to verify scanner selection.
+
 ### Virtual machines
 
 Kubuntu profiles install KVM/QEMU, libvirt, and **Virtual Machine Manager**.
