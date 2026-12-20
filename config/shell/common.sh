@@ -201,3 +201,15 @@ dot_ssh_select() {
   )"
   [ -n "$host" ] && command ssh "$host"
 }
+
+# Accept a quoted Windows directory in Git Bash and Cygwin.
+if command -v cygpath >/dev/null 2>&1; then
+  cdcyg() {
+    local directory
+    directory=$(cygpath -u "$@") || return
+    cd -- "$directory" || return
+  }
+  if [ -n "${BASH_VERSION-}" ]; then
+    export -f cdcyg
+  fi
+fi
