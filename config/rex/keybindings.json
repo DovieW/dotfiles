@@ -4,5 +4,6 @@
   "tab_close": "ctrl+shift+w",
   "pane_split:right": "",
   "pane_close": "",
-  "window_new": ""
+  "window_new": "",
+  "terminal_paste": "ctrl+shift+v, ctrl+v, shift+insert"
 }
