@@ -706,21 +706,23 @@ make_imagegen_release() {
 }
 
 @test "Git Bash keeps interactive shortcuts without loading heavy integrations" {
-  run env HOME="$BATS_TEST_TMPDIR" bash --noprofile --norc -ic '
+  run env HOME="$BATS_TEST_TMPDIR" OSTYPE=msys bash --noprofile --norc -ic '
     set -e
     clip.exe() { command cat; }
+    cygpath() { printf "%s\n" "$2"; }
     source "$1"
     source "$1"
-    [[ -z ${XDG_CONFIG_HOME+x} ]]
-    shopt -q histappend autocd cdspell
-    bind -q history-search-backward | grep -F "C-p"
-    [[ $HISTSIZE == 100000 ]]
+    [[ -n $XDG_STATE_HOME ]]
+    [[ ${BASH_ALIASES[ll]} == "ls -hlAF" ]]
+    [[ ${BASH_ALIASES[ls]-} != eza ]]
+    [[ -z ${PROMPT_COMMAND-} ]]
+    ! declare -F search
     [[ $(type -t cr) == function && $(type -t cop) == function ]]
     [[ $(type -t mrg) == alias ]]
     ! declare -F __dot_bash_prompt
     ! declare -F z
     mkdir "$HOME/with space"
-    cd "$HOME/with space"
+    cdcyg "$HOME/with space"
     printf "raw data" > "file name.md"
     [[ $(cclip "file name.md") == "raw data" ]]
     if cclip "missing file"; then exit 1; fi

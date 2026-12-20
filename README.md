@@ -163,9 +163,8 @@ silently installing applications.
 
 For interactive Git Bash, source `$HOME/repos/dotfiles/config/shell/git-bash.sh`
 from `~/.bashrc` using the absolute checkout path. This opt-in setup keeps
-the Git for Windows prompt, adds prefix history search, `cdcyg`, `cclip`,
-listing shortcuts and coding commands, and starts fuzzy pickers only on
-demand. Use Scoop for optional tools such as eza, fd, fzf and ripgrep.
+the Git for Windows prompt, keybindings and completion. It adds basic aliases,
+`cdcyg`, `cclip` and the shared coding commands.
 Keep machine-specific network settings in local startup files.
 
 ### Termux
