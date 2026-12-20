@@ -13,7 +13,7 @@ dot_resume_agent() {
   case "$mode" in
     resume|find) if [ "$#" -gt 0 ]; then query=$1; shift; fi ;;
   esac
-  case "$(uname -s)" in MINGW*|MSYS*) runner=python ;; esac
+  case "$OSTYPE" in cygwin*|msys*|win32*) runner=python ;; esac
   result=$(PYTHONUTF8=1 "$runner" "$DOTFILES_ROOT/config/shell/agent-resume" "$tool" "$mode" "$query") || return
   [ -n "$result" ] || return 0
   result=${result//$'\r'/}
@@ -33,8 +33,8 @@ ocrf() { dot_resume_agent opencode find "$@"; }
 copr() { if [ "$#" -eq 0 ]; then cop --resume; else cop --resume="$1" "${@:2}"; fi; }
 coprl() { dot_resume_agent copilot latest "$@"; }
 coprf() { dot_resume_agent copilot find "$@"; }
-case "$(uname -s)" in
-  MINGW*|MSYS*)
+case "$OSTYPE" in
+  cygwin*|msys*|win32*)
     cr() { command codex resume "$@"; }
     crl() { dot_resume_agent codex latest "$@"; }
     crf() { dot_resume_agent codex find "$@"; }

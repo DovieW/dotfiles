@@ -138,7 +138,7 @@
     'cat >"$DOT_TEST_CLIPBOARD"' >"$fake_bin/wl-copy"
   chmod +x "$fake_bin/wl-copy"
 
-  run env PATH="$fake_bin:$PATH" WAYLAND_DISPLAY=wayland-0 \
+  run env -u WSL_INTEROP -u WSL_DISTRO_NAME PATH="$fake_bin:$PATH" WAYLAND_DISPLAY=wayland-0 \
     DOT_TEST_CLIPBOARD="$clipboard" \
     bash -c 'printf %s clipboard-text | "$1"' bash \
     "$BATS_TEST_DIRNAME/../config/shell/clip"
@@ -703,4 +703,32 @@ make_imagegen_release() {
   [[ "$output" == *"Installing the managed imagegen application for first use"* ]]
   [ "${lines[${#lines[@]}-1]}" = "imagegen 9.0.0" ]
   [ -x "$XDG_DATA_HOME/dotfiles/imagegen/current/imagegen" ]
+}
+
+@test "Git Bash keeps interactive shortcuts without loading heavy integrations" {
+  run env HOME="$BATS_TEST_TMPDIR" bash --noprofile --norc -ic '
+    set -e
+    clip.exe() { command cat; }
+    source "$1"
+    source "$1"
+    [[ -z ${XDG_CONFIG_HOME+x} ]]
+    shopt -q histappend autocd cdspell
+    bind -q history-search-backward | grep -F "C-p"
+    [[ $HISTSIZE == 100000 ]]
+    [[ $(type -t cr) == function && $(type -t cop) == function ]]
+    [[ $(type -t mrg) == alias ]]
+    ! declare -F __dot_bash_prompt
+    ! declare -F z
+    mkdir "$HOME/with space"
+    cd "$HOME/with space"
+    printf "raw data" > "file name.md"
+    [[ $(cclip "file name.md") == "raw data" ]]
+    if cclip "missing file"; then exit 1; fi
+  ' _ "$BATS_TEST_DIRNAME/../config/shell/git-bash.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "Git Bash does nothing in a noninteractive script" {
+  run bash --noprofile --norc -c 'source "$1"; ! declare -F cclip' _ "$BATS_TEST_DIRNAME/../config/shell/git-bash.sh"
+  [ "$status" -eq 0 ]
 }
