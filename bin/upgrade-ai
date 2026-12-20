@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+root=$(dirname "$(dirname "$(realpath "$0")")")
+exec /usr/bin/python3 -B "$root/scripts/upgrade_ai/core.py" "$@"
