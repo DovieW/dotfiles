@@ -1,8 +1,12 @@
 # Coding sessions
 
+See the [personal settings worksheet](ai-settings-decisions.md) for the
+shortcut map, configuration paths and decisions for each coding tool.
+
 Use c, oc and cop for Codex, OpenCode and Copilot. Append r for resume, rl
 for the latest session in this directory or rf for the fzf picker. The oc and
-cop shortcuts preapprove actions. Use the underlying CLI for prompted access.
+cop shortcuts preapprove actions. Direct calls also read native permissions.
+Check the active mode before expecting prompts.
 The picker reads local session metadata with SQLite in read-only mode and
 refuses unknown layouts. The existing Linux Codex picker retains Herdr support.
 Git Bash needs native Python, fzf and the CLI launchers on PATH.
