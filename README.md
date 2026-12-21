@@ -194,6 +194,14 @@ dotfiles clipboard                     # verify CopyQ history and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
 
+### Rex
+
+Both Kubuntu profiles and personal WSL install the Rex CLI and local server binary in
+`~/.local/bin`. Run `dotfiles apply --profile kubuntu-desktop --tags rex` or substitute
+`kubuntu-laptop` to provision just Rex. Check with `rex version` and `rex ls --json`.
+The first install uses a checksum-pinned stable archive. Subsequent runs preserve
+existing versions and sessions. Remote host registrations stay local.
+
 ### Printing and scanning
 
 Both Kubuntu profiles include CUPS, Avahi, KDE Print Manager, IPP over USB,
