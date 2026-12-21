@@ -194,6 +194,11 @@ dotfiles clipboard                     # verify CopyQ history and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
 
+### Mac studio
+
+The [mac-studio profile](docs/mac-studio.md) sets up a Rex launcher and the local
+Python tools for sticker layouts. It leaves native printer queues and shell settings alone.
+
 ### Rex
 
 Both Kubuntu profiles and personal WSL install the Rex CLI and local server binary in
