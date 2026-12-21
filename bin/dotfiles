@@ -4135,6 +4135,17 @@ def ensure_chatgpt_closed_for_headless_apply() -> None:
             message = "ChatGPT is still running. Close it, then choose continue again."
 
 
+def run_mac_studio(args: argparse.Namespace, *, check: bool = False) -> None:
+    if platform.system() != "Darwin":
+        raise DotError("The mac-studio profile only runs on macOS.")
+    if getattr(args, "tags", None) not in (None, "", "all", "mac-studio"):
+        raise DotError("The mac-studio profile only supports --tags mac-studio.")
+    command = [sys.executable, str(ROOT / "scripts/mac-studio.py")]
+    if check or getattr(args, "check", False):
+        command.append("--check")
+    run(command)
+
+
 def cmd_apply(args: argparse.Namespace) -> None:
     """Keep per-run decisions from leaking into a later palette action."""
     global _CODEX_ADMIN_PASSWORD
@@ -4157,6 +4168,8 @@ def cmd_apply(args: argparse.Namespace) -> None:
 
 def _cmd_apply(args: argparse.Namespace) -> None:
     profile = load_profile(args.profile)
+    if profile.get("features", {}).get("mac_studio"):
+        return run_mac_studio(args)
     if getattr(args, "include_installed_chatgpt", False):
         profile = {**profile, "features": {**profile.get("features", {}), "chatgpt_desktop": True}}
     device_manifest: dict[str, Any] = {}
@@ -4408,6 +4421,8 @@ def _cmd_apply(args: argparse.Namespace) -> None:
 
 def cmd_bootstrap(args: argparse.Namespace) -> None:
     profile = load_profile(args.profile)
+    if profile.get("features", {}).get("mac_studio"):
+        return run_mac_studio(args)
     device = ensure_device(args.device)
     print(f"Profile: {profile['name']}; device: {device}")
     detected = infer_platform()
@@ -8042,6 +8057,10 @@ def update_profile(explicit: str | None) -> str:
 def cmd_update(args: argparse.Namespace) -> None:
     profile_name = update_profile(getattr(args, "profile", None))
     profile = load_profile(profile_name)
+    if profile.get("features", {}).get("mac_studio"):
+        if platform.system() != "Darwin":
+            raise DotError("The mac-studio profile only runs on macOS.")
+        raise DotError("Use apply --profile mac-studio for the launcher and native app updates for Rex and Codex.")
     if profile.get("features", {}).get("windows_inventory_only"):
         raise DotError(
             "Windows is inventory-only; update applications with their native "
@@ -8592,6 +8611,7 @@ def palette_execute(action: Any, *, pause: bool = True) -> bool:
 
 
 PROFILE_DESCRIPTIONS = {
+    "mac-studio": "macOS sticker studio with Rex and Codex",
     "kubuntu-laptop": "Native Kubuntu laptop with KDE and hardware integration",
     "kubuntu-desktop": "Native Kubuntu desktop with shared KDE workstation policy",
     "wsl-personal": "Personal Ubuntu environment inside Windows",
@@ -10703,6 +10723,8 @@ def doctor_check(label: str, ok: bool, detail: str) -> bool:
 
 def cmd_doctor(args: argparse.Namespace) -> None:
     profile = load_profile(args.profile)
+    if profile.get("features", {}).get("mac_studio"):
+        return run_mac_studio(args, check=True)
     device_manifest: dict[str, Any] = {}
     device_config_path = CONFIG_DIR / "device.json"
     if device_config_path.exists():
