@@ -13,9 +13,11 @@ python3 bin/dotfiles doctor --profile mac-rex
 ~/.local/bin/rex hosts check Desktop IdeaPad --json
 ```
 
-Apply adds missing entries and stops on a conflicting label. Other hosts are left alone.
-Doctor checks saved entries with the local Rex server running. The last command tests connectivity.
-Open Rex yourself, choose a machine and start or resume a chat there.
+Apply adds hosts to both the CLI and the Rex.app version 1 directory (RexSync.servers).
+It preserves other entries and stops on conflicts. Close the GUI before adding missing
+app hosts so it cannot overwrite the changes. Repeat runs leave configured hosts alone.
+Doctor checks both directories with the local Rex server running. The last command tests connectivity.
+In Rex use New Session on Host… (Option-Command-N) to choose a machine.
 
 If a connection fails, check Tailscale and test SSH to the full destination in the host list
 with `ssh -o BatchMode=yes user@hostname hostname`. Verify host fingerprints on the target.

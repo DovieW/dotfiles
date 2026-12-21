@@ -4,8 +4,10 @@ import hashlib
 import os
 import json
 from pathlib import Path
-import tempfile
+import plistlib
 import subprocess
+import tempfile
+import uuid
 
 CONFIG = Path(__file__).resolve().parents[1] / "config/rex/mac-hosts.json"
 
@@ -80,23 +82,84 @@ def missing_hosts(desired, rows):
     return missing
 
 
+DOMAIN = "com.superlogical.rex"
+KEY = "RexSync.servers"
+
+
+def directory():
+    result = subprocess.run(["/usr/bin/defaults", "export", DOMAIN, "-"], capture_output=True)
+    if result.returncode:
+        domains = subprocess.check_output(["/usr/bin/defaults", "domains"], text=True)
+        if DOMAIN in domains:
+            raise SystemExit("Unable to read Rex preferences.")
+        prefs = {}
+    else:
+        prefs = plistlib.loads(result.stdout)
+    doc = json.loads(prefs[KEY]) if KEY in prefs else {"formatVersion": 1, "records": []}
+    if doc.get("formatVersion") != 1 or not isinstance(doc.get("records"), list):
+        raise SystemExit("Unsupported Rex app directory format.")
+    return doc
+
+
+def missing_app(desired, doc):
+    pending = {}
+    for label, endpoint in desired.items():
+        matches = [r for r in doc["records"] if r["name"] == label or endpoint in r["locators"]]
+        if not matches:
+            pending[label] = endpoint
+        elif (len(matches) != 1 or matches[0]["name"] != label
+              or endpoint not in matches[0]["locators"]):
+            raise SystemExit(f"Conflicting Rex.app host {label}.")
+    return pending
+
+
+def save_app(doc, pending, rows):
+    # Use the server UUID so the app can mirror the same entry back to the CLI.
+    records = list(doc["records"])
+    ids = {uuid.UUID(r["id"]) for r in records}
+    for label, endpoint in pending.items():
+        host = next(r["host"] for r in rows if r["host"]["label"] == label)
+        ident = uuid.UUID(host["id"].split(":")[-1])
+        if ident in ids:
+            raise SystemExit(f"Duplicate Rex.app identifier for {label}.")
+        ids.add(ident)
+        records.append({"id": str(ident).upper(), "name": label, "locators": [endpoint]})
+    if directory() != doc:
+        raise SystemExit("Rex preferences changed during apply. Retry.")
+    data = json.dumps({**doc, "records": records}).encode().hex()
+    subprocess.run(["/usr/bin/defaults", "write", DOMAIN, KEY, "-data", data], check=True)
+
+
 def sync(check):
     rex = ensure_rex(check)
     desired = json.loads(CONFIG.read_text())
+    doc = directory()
+    pending = missing_app(desired, doc)
+    if pending:
+        if check:
+            raise SystemExit("Missing Rex.app hosts " + ", ".join(pending))
+        if subprocess.run(["/usr/bin/pgrep", "-x", "Rex"], stdout=subprocess.DEVNULL).returncode != 1:
+            raise SystemExit("Quit Rex.app before applying missing hosts. Leave the server running.")
 
-    def missing():
+    def hosts():
         flags = ["--autostart=false"] if check else []
         output = subprocess.check_output([rex, *flags, "hosts", "--json"])
-        return missing_hosts(desired, json.loads(output)["hosts"])
+        return json.loads(output)["hosts"]
 
-    pending = missing()
-    if pending and not check:
-        for label, endpoint in pending.items():
+    rows = hosts()
+    missing = missing_hosts(desired, rows)
+    if missing and not check:
+        for label, endpoint in missing.items():
             subprocess.run([rex, "hosts", "add", label, endpoint], check=True)
-        pending = missing()
+        rows = hosts()
+        missing = missing_hosts(desired, rows)
+    if missing:
+        raise SystemExit("Missing Rex CLI hosts " + ", ".join(missing))
     if pending:
-        raise SystemExit("Missing Rex hosts " + ", ".join(pending))
-    print("Saved Rex hosts verified for " + ", ".join(desired))
+        save_app(doc, pending, rows)
+        if missing_app(desired, directory()):
+            raise SystemExit("Rex.app did not retain the saved hosts.")
+    print("Verified Rex.app and CLI hosts for " + ", ".join(desired))
 
 
 if __name__ == "__main__":
