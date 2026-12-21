@@ -34,8 +34,13 @@ confirmation. Plain `status` never installs or activates anything. Use
   for managed packages.
 
 State lives under `$XDG_STATE_HOME/upgrade-ai` (default
-`~/.local/state/upgrade-ai`). Keep it private. The command shares the legacy
-updater lock. Native assets require upstream SHA-256 digests. After local
+`~/.local/state/upgrade-ai`). Keep it private. Browsing and confirmation
+prompts leave the updater lock free. Installs and rollbacks take the legacy
+updater lock and recheck their targets. Site adapters can reserve one host
+during a restart. Other hosts can restart independently. Close pickers
+started before this change if they still hold the old lock.
+
+Native assets require upstream SHA-256 digests. After local
 changes the process audit reports stale executables, replaced libraries,
 inaccessible processes and the reboot marker. The native Linux implementation
 leaves service activation to the user. An inactive service stays inactive.

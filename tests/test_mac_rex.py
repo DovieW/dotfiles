@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -41,3 +42,51 @@ class RexTest(unittest.TestCase):
         self.assertEqual(missing(desired, rows), {})
         with self.assertRaises(SystemExit):
             missing({"Desktop": "ssh://other"}, rows)
+
+
+class RexInstallTest(unittest.TestCase):
+    def setUp(self):
+        self.module = runpy.run_path(str(ROOT / "scripts/mac-rex.py"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
+    def test_new_install_then_reuse(self):
+        ensure = self.module["ensure_rex"]
+        installed = []
+
+        def install(app):
+            installed.append(app)
+            cli = app / self.module["CLI"]
+            cli.parent.mkdir(parents=True)
+            cli.touch(mode=0o755)
+
+        with patch.object(Path, "home", return_value=self.home), \
+                patch("os.access", return_value=False), \
+                patch.dict(ensure.__globals__, install=install, verify=lambda app: None), \
+                patch("os.path.lexists", side_effect=lambda p: p != Path("/Applications/Rex.app")
+                      and (p.is_symlink() or p.exists())):
+            with self.assertRaises(SystemExit):
+                ensure(True)
+            self.assertEqual(installed, [])
+            cli = ensure(False)
+            self.assertEqual(ensure(False), cli)
+            self.assertEqual(ensure(True), cli)
+            self.assertEqual(installed, [self.home / "Applications/Rex.app"])
+            link = self.home / ".local/bin/rex"
+            self.assertEqual(link.resolve(), Path(cli).resolve())
+            link.unlink()
+            link.write_text("unrelated")
+            with self.assertRaises(SystemExit):
+                ensure(False)
+            self.assertEqual(link.read_text(), "unrelated")
+
+    def test_reject_corrupt_image_before_mount(self):
+        def download(args, check):
+            args[-2].write_bytes(b"corrupt")
+
+        with patch("subprocess.run", side_effect=download) as run:
+            with self.assertRaisesRegex(SystemExit, "checksum"):
+                self.module["install"](self.home / "Rex.app")
+            self.assertEqual(run.call_count, 1)
+            self.assertFalse((self.home / "Rex.app").exists())

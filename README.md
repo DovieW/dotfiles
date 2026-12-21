@@ -196,7 +196,7 @@ dotfiles repos sync --profile kubuntu-laptop
 
 ### Mac Rex connections
 
-The [mac-rex profile](docs/mac-rex.md) saves Desktop and IdeaPad as SSH hosts in Rex.
+The [mac-rex profile](docs/mac-rex.md) installs Rex and saves Desktop and IdeaPad as SSH hosts.
 Open Rex and start or resume chats manually.
 
 ### Rex
