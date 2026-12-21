@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import probe
@@ -34,6 +35,35 @@ COLOR = (
 
 class Issue(Exception):
     pass
+
+
+class MaintenanceBusy(Issue):
+    pass
+
+
+@contextmanager
+def maintenance_lock(host=None):
+    """Serialize changes, leaving menus, previews and idle observation unlocked."""
+    directory = STATE.parent / "dotfiles/wsl-cli-updater"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with ExitStack() as stack:
+
+        def acquire(name, mode):
+            file = stack.enter_context((directory / name).open("a"))
+            try:
+                fcntl.flock(file, mode | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise MaintenanceBusy(
+                    "Maintenance in progress. Close any older picker or retry after the change finishes."
+                ) from exc
+
+        # Package installs and rollback exclude the legacy updater and all
+        # activations. Independent hosts may restart at the same time.
+        acquire("lock", fcntl.LOCK_EX if host is None else fcntl.LOCK_SH)
+        if host is not None:
+            check(re.fullmatch(r"[a-zA-Z0-9_-]+", host), "invalid maintenance host")
+            acquire("activate-" + host + ".lock", fcntl.LOCK_EX)
+        yield
 
 
 def check(ok, message):
@@ -508,10 +538,20 @@ def rollback(site):
             == r["version"],
             "backup version mismatch",
         )
-        if confirm(
+        current_digest = digest(target)
+        if not confirm(
             f"Replace local {n} {before} with {r['version']}? Live services stay running.",
             "restore",
         ):
+            continue
+        with maintenance_lock():
+            check(
+                not target.is_symlink()
+                and not f.is_symlink()
+                and digest(target) == current_digest
+                and digest(f) == r["sha256"],
+                "backup or destination changed during review",
+            )
             backup(target, n, before)
             up.replace_local("launcher" if n == "pi" else n, f, target, STATE)
             check(
@@ -580,54 +620,57 @@ def apply(site, rows, recommended=False):
             "publish" if shared else "install",
         ):
             continue
-        for r in batch:
-            journal("install", r, "started")
-            try:
-                n = r["tool"]
-                host = r["host"]
-                fresh = site.inventory(host, [n])
-                current = next(t for t in fresh["rows"] if t["tool"] == n)
-                check(
-                    all(
-                        current.get(k) == r.get(k)
-                        for k in (
-                            "path",
-                            "stamp",
-                            "installed",
-                            "owner",
-                            "shared",
-                            "warning",
-                        )
-                    ),
-                    "inventory changed; refresh",
-                )
-                check(fresh["free"] > 1024**3, "less than 1 GiB free")
-                print("  Installing " + label(r), flush=True)
-                changed.add(host)
-                message = site.install(r)
-                if not message:
-                    actual = next(
-                        t for t in site.inventory(host, [n])["rows"] if t["tool"] == n
-                    )
+        with maintenance_lock():
+            for r in batch:
+                journal("install", r, "started")
+                try:
+                    n = r["tool"]
+                    host = r["host"]
+                    fresh = site.inventory(host, [n])
+                    current = next(t for t in fresh["rows"] if t["tool"] == n)
                     check(
-                        actual["installed"] == r["latest"],
-                        "installed version differs; refresh before retry",
+                        all(
+                            current.get(k) == r.get(k)
+                            for k in (
+                                "path",
+                                "stamp",
+                                "installed",
+                                "owner",
+                                "shared",
+                                "warning",
+                            )
+                        ),
+                        "inventory changed; refresh",
                     )
-                message = message or "verified"
-                print("  " + say(message, "32"))
-                journal("install", r, message)
-            except Exception as e:
-                errors += 1
-                reason = (
-                    str(e)
-                    if isinstance(e, Issue)
-                    else type(e).__name__
-                    + "; verify provider, connectivity and permissions"
-                )
-                journal("install", r, "failed: " + reason)
-                print("  " + say("Failed · " + reason, "31"))
-                if shared:
-                    break
+                    check(fresh["free"] > 1024**3, "less than 1 GiB free")
+                    print("  Installing " + label(r), flush=True)
+                    changed.add(host)
+                    message = site.install(r)
+                    if not message:
+                        actual = next(
+                            t
+                            for t in site.inventory(host, [n])["rows"]
+                            if t["tool"] == n
+                        )
+                        check(
+                            actual["installed"] == r["latest"],
+                            "installed version differs; refresh before retry",
+                        )
+                    message = message or "verified"
+                    print("  " + say(message, "32"))
+                    journal("install", r, message)
+                except Exception as e:
+                    errors += 1
+                    reason = (
+                        str(e)
+                        if isinstance(e, Issue)
+                        else type(e).__name__
+                        + "; verify provider, connectivity and permissions"
+                    )
+                    journal("install", r, "failed: " + reason)
+                    print("  " + say("Failed · " + reason, "31"))
+                    if shared:
+                        break
     if site.hosts[0] in changed:
         audit()
     if changed:
@@ -791,14 +834,6 @@ def main(site=None):
     hosts = [args.host] if args.host else site.hosts
     names = (args.tool,) if args.tool else (*AI, *EXTRAS) if args.all else AI
     STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
-    lockpath = STATE.parent / "dotfiles/wsl-cli-updater/lock"
-    lockpath.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = lockpath.open("a")
-    if action in ("menu", "update", "activate", "rollback", "recover"):
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Issue("another maintenance run is open")
     refresh = args.refresh
     while True:
         if action in ("status", "update", "menu", "notes", "activate"):

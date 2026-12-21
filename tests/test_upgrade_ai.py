@@ -33,6 +33,67 @@ class Dashboard(unittest.TestCase):
         with self.assertRaises(core.Issue):
             core.key("n/a")
 
+    def test_maintenance_lock_scope(self):
+        with core.maintenance_lock("first"):
+            with core.maintenance_lock("second"):
+                with self.assertRaises(core.MaintenanceBusy):
+                    with core.maintenance_lock("first"):
+                        self.fail("overlapping restarts on one host")
+                with self.assertRaises(core.MaintenanceBusy):
+                    with core.maintenance_lock():
+                        self.fail("install during restart")
+        with core.maintenance_lock():
+            for host in (None, "first", "second"):
+                with self.assertRaises(core.MaintenanceBusy):
+                    with core.maintenance_lock(host):
+                        self.fail("change during install")
+        with self.assertRaises(core.Issue):
+            with core.maintenance_lock("../outside"):
+                self.fail("invalid host")
+
+    def test_open_pickers_can_coexist(self):
+        with (
+            patch.object(sys, "argv", ["upgrade-ai"]),
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(sys.stdout, "isatty", return_value=True),
+            patch.object(core, "gather", return_value=[]),
+            patch.object(core, "table"),
+            patch.object(core, "pick", return_value=[]),
+            patch("builtins.print"),
+            core.maintenance_lock(),
+        ):
+            self.assertEqual(core.main(), 0)
+
+    def test_install_takes_lock_only_after_confirmation(self):
+        site = Mock(hosts=["local"])
+        site.inventory.return_value = {"rows": [self.row], "free": 2**32}
+
+        def confirm(*_):
+            with core.maintenance_lock():
+                return True
+
+        def install(_):
+            with self.assertRaises(core.MaintenanceBusy):
+                with core.maintenance_lock("first"):
+                    self.fail("restart during install")
+            return "verified"
+
+        site.install.side_effect = install
+        with (
+            patch.object(core, "confirm", side_effect=confirm),
+            patch.object(core, "audit"),
+            patch.object(core, "gather", return_value=[]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(core.apply(site, [self.row], True), 0)
+            with (
+                core.maintenance_lock("first"),
+                patch.object(core, "confirm", return_value=True),
+            ):
+                with self.assertRaises(core.MaintenanceBusy):
+                    core.apply(site, [self.row], True)
+        site.install.assert_called_once()
+
     def test_runtime(self):
         states = core.classify
         self.assertEqual(
@@ -122,6 +183,21 @@ class Dashboard(unittest.TestCase):
             with self.assertRaises(core.Issue):
                 core.rollback(core.Local())
             saved.write_bytes(original)
+
+            def concurrent_change(*_):
+                with core.maintenance_lock():
+                    install("1.2.0")
+                return True
+
+            with patch.object(core, "confirm", side_effect=concurrent_change):
+                with self.assertRaisesRegex(core.Issue, "changed during review"):
+                    core.rollback(core.Local())
+            self.assertIn("1.2.0", target.read_text())
+            with (
+                core.maintenance_lock("first"),
+                self.assertRaises(core.MaintenanceBusy),
+            ):
+                core.rollback(core.Local())
             core.rollback(core.Local())
             self.assertEqual(core.history()[0]["latest"], "1.0.0")
             self.assertIn("1.0.0", target.read_text())
