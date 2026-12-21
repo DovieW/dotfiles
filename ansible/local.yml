@@ -565,7 +565,7 @@
       when: item.rc == 0
       tags: [packages]
 
-    - name: Provision personal Rex and shared agent directories
+    - name: Provision the personal agent skill directory
       when: dot_profile in ["kubuntu-laptop", "kubuntu-desktop", "wsl-personal"]
       tags: [packages, coding-tools]
       block:
@@ -575,25 +575,62 @@
             state: directory
             mode: "0700"
 
+    - name: Install Rex for personal accounts
+      when: dot_profile in ["kubuntu-laptop", "kubuntu-desktop", "wsl-personal"]
+      tags: [packages, coding-tools, rex]
+      vars:
+        rex_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] }}"
+        rex_release: fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0
+        rex_base: https://blob.superlogical.com/download/rex/stable
+        rex_digest:
+          amd64: 5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac
+          arm64: 8668f9a895c444e18c6df83094e290cdb920c5ae7cbc92eb4d3e12fc10d05cea
+        rex_bin: "{{ ansible_facts.user_dir }}/.local/bin"
+      block:
         - name: Look for an existing Rex client
           ansible.builtin.stat:
-            path: "{{ ansible_facts.user_dir }}/.local/bin/rex"
+            path: "{{ rex_bin }}/rex"
           register: dot_rex
 
-        - name: Install the user binary without interrupting Rex sessions
+        - name: Bootstrap Rex 1.0.1 without replacing an existing installation
           when: not dot_rex.stat.exists
           block:
-            - name: Verify the installer against its reviewed digest
-              ansible.builtin.get_url:
-                url: https://pkgs.superlogical.com/rex/install.sh
-                dest: "{{ ansible_facts.user_dir }}/.local/rex-install.sh"
-                checksum: sha256:5f15402a9b4c5807d8d8a7bdbb26656ec6894557d2955633cada1002bdfed90c
-                mode: "0600"
+            - name: Ensure the user binary directory exists
+              ansible.builtin.file:
+                path: "{{ rex_bin }}"
+                mode: "0755"
+                state: directory
 
-            - name: Install Rex for the current user
-              ansible.builtin.command:
-                argv: [sh, "{{ ansible_facts.user_dir }}/.local/rex-install.sh", --user]
-                creates: "{{ ansible_facts.user_dir }}/.local/bin/rex"
+            - name: Download the pinned Rex release
+              ansible.builtin.get_url:
+                url: "{{ rex_base }}/{{ rex_release }}/rex-linux-{{ rex_arch }}.tar.gz"
+                dest: "{{ rex_bin }}/.rex-{{ rex_release }}.tar.gz"
+                checksum: "sha256:{{ rex_digest[rex_arch] }}"
+                mode: "0600"
+              when: not ansible_check_mode
+
+            - name: Extract the user client
+              ansible.builtin.unarchive:
+                src: "{{ rex_bin }}/.rex-{{ rex_release }}.tar.gz"
+                dest: "{{ rex_bin }}"
+                remote_src: true
+                include: [rex]
+                creates: "{{ rex_bin }}/rex"
+                mode: "0755"
+              when: not ansible_check_mode
+          always:
+            - name: Remove the bootstrap archive
+              ansible.builtin.file:
+                path: "{{ rex_bin }}/.rex-{{ rex_release }}.tar.gz"
+                state: absent
+              when: not ansible_check_mode
+
+        - name: Verify the installed Rex client
+          ansible.builtin.command:
+            argv: ["{{ rex_bin }}/rex", version]
+          changed_when: false
+          check_mode: false
+          when: dot_rex.stat.exists or not ansible_check_mode
 
     - name: Ensure Codex standalone CLI from stable channel
       ansible.builtin.command:

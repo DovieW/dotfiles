@@ -131,7 +131,7 @@ credentials, and applies the selected profile. It links the canonical CLI to
 dotfiles
 ```
 
-For isolated browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
+For managed browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
 It finds saved environments by repository, folder, or description and opens
 a visible WSLg Chrome window by default. Use `--invisible` only on request.
 
@@ -161,6 +161,12 @@ Windows is deliberately inventory-first. Bootstrap checks Git, Bitwarden CLI,
 GitHub CLI, and PowerShell, then prints exact remediation commands instead of
 silently installing applications.
 
+For interactive Git Bash, source `$HOME/repos/dotfiles/config/shell/git-bash.sh`
+from `~/.bashrc` using the absolute checkout path. This opt-in setup keeps
+the Git for Windows prompt, keybindings and completion. It adds basic aliases,
+`cdcyg`, `cclip` and the shared coding commands.
+Keep machine-specific network settings in local startup files.
+
 ### Termux
 
 ```bash
@@ -187,6 +193,25 @@ dotfiles panel                          # choose a native Plasma taskbar profile
 dotfiles clipboard                     # verify CopyQ history and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
+
+### Rex
+
+Both Kubuntu profiles and personal WSL install the Rex CLI and local server binary in
+`~/.local/bin`. Run `dotfiles apply --profile kubuntu-desktop --tags rex` or substitute
+`kubuntu-laptop` to provision just Rex. Check with `rex version` and `rex ls --json`.
+The first install uses a checksum-pinned stable archive. Subsequent runs preserve
+existing versions and sessions. Remote host registrations stay local.
+
+### Printing and scanning
+
+Both Kubuntu profiles include CUPS, Avahi, KDE Print Manager, IPP over USB,
+SANE AirScan and Skanpage. Queues and default printers stay local.
+
+Once the Epson ET-8550 is on the same network, check `lpstat -e` for printing
+and `airscan-discover` for scanning. Use **System Settings → Printers** to add
+a persistent driverless IPP queue if needed. For documents, set
+`lpoptions -p QUEUE -o fit-to-page=true` with the actual Epson queue name
+and check the print preview. Open **Skanpage** to verify scanner selection.
 
 ### Virtual machines
 

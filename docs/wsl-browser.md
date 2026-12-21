@@ -2,8 +2,10 @@
 
 `dotfiles wsl-browser` runs inside WSL2, directly or through an existing SSH command
 that lands in WSL. It uses Linux Google Chrome and the standalone
-`chrome-devtools` CLI. Neither a browser server nor a Chrome debugging port is
-needed. Use `bin/dotfiles` from this checkout if `dotfiles` is not on your WSL `PATH`.
+`chrome-devtools` CLI. Persistent sessions expose an ephemeral Chrome debugging
+port on WSL loopback for Playwright. Never publish or forward this port.
+Use this feature only on a trusted computer. Other local processes with access
+to that endpoint can control the signed-in browser. Use `bin/dotfiles` from this checkout if `dotfiles` is not on your WSL `PATH`.
 
 The WSL Chrome and WSL SSH tunnel agent guides are managed in the
 personal skills collection through Desktop Mods.
@@ -37,13 +39,59 @@ dotfiles wsl-browser create --name "Admin portal checks" \
 Use the printed environment ID. Set `--path` explicitly when an SSH shell's
 working directory is not the project. Each environment has one persistent Chrome profile.
 Use the same environment for a fork that needs the same account. Choose a
-different environment for a different account or trust boundary. Only one
-chat can use that profile at once. If busy, wait for the owning chat to stop.
-Never take over another chat's session.
+different environment for a different account or trust boundary. A busy
+profile requires an explicit `start --join`, including for forks. Otherwise
+wait for the last participant to stop. Existing sessions from older launchers
+keep their current profile and support sharing after their next normal restart.
 
 For disposable browsing, pass `start --temporary`. This opens a separate
-chat profile whose data is discarded on stop. Sessions started before this
-change remain temporary. Check `status` before closing one.
+chat profile whose data is discarded on stop. Check `status` before closing one.
+
+## Collaborate in one browser
+
+Every chat identifies itself with its actual ID and a human-readable title
+on first use. Repeat the title on start to update it. Running the command
+without arguments opens the fzf menu. Use `list --json`, `find --domain DOMAIN
+--json`, `show ID --json`, `status ID --chat-id CHAT --json`, and `doctor --json`
+for automation. Configure aliases in `~/.config/dotfiles/browser.json` under
+`aliases`, keyed by alias with an `environment` name or ID and a `domains` array.
+
+```bash
+dotfiles wsl-browser start "$environment_id" --join --chat-id "$chat_id" --chat-title "$chat_title"
+dotfiles wsl-browser tabs "$environment_id" --chat-id "$chat_id"
+dotfiles wsl-browser handoff "$environment_id" --chat-id "$chat_id" --page 2 --to "$recipient_id"
+```
+
+Joining creates a separate background tab. Relay the displayed notice to the
+original chat and other listed participants yourself. Nothing is sent
+automatically. Use only your tabs. Use `open` for new tabs, explicit page IDs
+for shared DevTools calls, and hand off tabs only by agreement. Participants
+share authentication and site data. The launcher closes only the departing
+participant's tabs and forwards until the last chat stops Chrome.
+
+## Workspaces and reusable scripts
+
+Run `workspace ID` to prepare a private folder under `~/browser-workspaces/`.
+Use `workspace ID --link PATH` before first use to adopt an existing private
+directory. Files from `config/browser-workspace` and optional additions in
+`~/.config/dotfiles/browser-workspace` fill missing paths. User edits survive.
+Read the notes and review scripts before executing them. Keep reusable tips and
+brief handoffs. Keep authentication data and secrets out of the workspace.
+
+Install with `scripts/install-playwright-cli --ensure --system-chrome`. On a
+content page, run a trusted script in the same signed-in tab.
+
+```bash
+dotfiles wsl-browser playwright "$environment_id" --chat-id "$chat_id" --page 1 \
+  --script scripts/summary.mjs --input '{"selector":"h2"}'
+```
+
+Modules export an async default function receiving `{page, input}`. They run
+with the full permissions of your WSL user. Do not close Chrome or access
+unassigned tabs. Prefer one batch with targeted reads and readiness checks.
+Use `--offset`, `--limit` (default 50) and `--fields a,b` for arrays. The
+launcher saves large results or `--save` output to a private results file.
+Jobs time out after 120 seconds. Review outputs before sharing.
 
 ## Maintain the bookmarks bar
 
@@ -63,7 +111,7 @@ apply to fresh profiles. Existing Chrome preferences and bookmarks stay intact.
 ## Start and use a session
 
 ```bash
-dotfiles wsl-browser start "$environment_id" --chat-id "$chat_id"
+dotfiles wsl-browser start "$environment_id" --chat-id "$chat_id" --chat-title "$chat_title"
 dotfiles wsl-browser status "$environment_id" --chat-id "$chat_id"
 dotfiles wsl-browser open "$environment_id" "http://localhost:5173/" --chat-id "$chat_id"
 ```
@@ -82,6 +130,14 @@ for headless Chrome only when the user explicitly requests it. Use the same
 mode on follow-up starts; the command won't restart a live session to switch
 modes. Stopping closes tabs. Persistent profiles retain site data across
 restarts, though a site can expire its session or require authentication again.
+
+Visible persistent browsers request GNOME Libsecret and allow Chrome to offer
+to save passwords after a successful login. Chrome settings, site exceptions,
+and managed policies still apply. Keep the WSL keyring unlocked. Chrome can
+fall back to basic storage when Libsecret is unavailable. Only save passwords
+in profiles you trust all participating automation to use. Temporary and
+headless sessions retain the automation defaults. Changes take effect when the
+last participant stops the browser and it launches again.
 
 New sessions launch Chrome with `--force-prefers-no-reduced-motion`, so sites
 see `prefers-reduced-motion: no-preference` without changing OS settings.
@@ -132,15 +188,30 @@ control and sync. Use Chrome's site data controls to clear saved sign-ins.
 The registry is local to the WSL user at `~/.local/state/wsl-browser/`. It
 stores metadata, not browsing data or credentials. Chat IDs tell the wrapper
 which session to use; they are not an access-control boundary between processes
-running as the same WSL user. Only use your own chat ID. There is no cross-chat
-attach command.
+running as the same WSL user. Only use your own chat ID.
 
-## Why one profile per environment
+## Shared automation design
 
-A review followed by a fork and an edit required three sign-ins. The WSL browser
-and SSH guides can use Chrome's existing user data directory option through
-the same DevTools CLI. This preserves keyboard and visible sign-in workflows
-without a new package, license, service or profile copy. One registry entry
-per environment tracks exclusive use. A busy profile means waiting or asking
-for a temporary session. Revisit that tradeoff if parallel authenticated work
-becomes routine or profile disk use becomes excessive.
+For repeated page reads we measured one subprocess per navigation and another
+per extraction. The existing Chrome DevTools CLI also supports launching
+Chrome with an ephemeral loopback port. Use its existing lifecycle and the
+pinned Playwright library for batch jobs. The Kubuntu extension attaches to
+regular Chrome and has a different trust model. The browser and tunnel skills
+remain the entry points. No new browser, extension or service is required.
+This keeps keyboard operation and visible sign-in, at the cost of trusted local
+CDP access and tracking shared tabs. Revisit if browser upgrades break target
+mapping or shared sessions need isolation between untrusted users.
+
+## GitHub account checks
+
+Run `dotfiles github doctor` before starting an authorization flow. Configure
+`~/.config/dotfiles/github.json` with an `owners` object mapping repository
+owners to logins and a `checks` array of owner/repository pairs. The diagnostic
+checks the effective API login, each configured identity, repository access and
+HTTPS Git transport. An access denial alone does not establish an SSO requirement.
+
+`dotfiles github gh repo view OWNER/REPO` scopes the account to that command.
+Existing token overrides and unmapped repositories keep their normal CLI
+behavior. A Git credential helper can call `scripts/github-routing credential`
+for owner-specific HTTPS sections with `useHttpPath` enabled. Never run the
+credential protocol interactively or log its output. SSH aliases stay intact.

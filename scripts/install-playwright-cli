@@ -2,6 +2,7 @@
 set -euo pipefail
 
 mode="${1:---ensure}"
+system_chrome="${2:-}"
 case "$mode" in
   --check|--ensure) ;;
   *) echo "Usage: install-playwright-cli [--check|--ensure]" >&2; exit 2 ;;
@@ -61,7 +62,7 @@ if [[ "$mode" == --ensure ]]; then
     trap - EXIT
     echo "CHANGED Installed Playwright CLI $version."
   fi
-  if ! browsers_installed; then
+  if [[ "$system_chrome" != --system-chrome ]] && ! browsers_installed; then
     "$cli" install-browser chromium
     browsers_installed
     echo "CHANGED Installed Playwright Chromium."
@@ -79,7 +80,7 @@ if [[ "$mode" == --ensure ]]; then
   fi
 fi
 
-if ! installed || ! browsers_installed ||
+if ! installed || { [[ "$system_chrome" != --system-chrome ]] && ! browsers_installed; } ||
    [[ "$(readlink "$package_root/current" || true)" != "$release" || ! -x "$launcher" ]]; then
   echo "Playwright CLI $version or its browsers are missing. Apply the playwright-cli tag." >&2
   exit 1

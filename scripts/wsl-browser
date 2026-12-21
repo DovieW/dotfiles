@@ -45,6 +45,11 @@ def registry():
             CREATE TABLE IF NOT EXISTS profile_owners (
                 environment TEXT PRIMARY KEY, session TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS identities (chat TEXT PRIMARY KEY, title TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS participants (session TEXT PRIMARY KEY, daemon TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS owned_tabs (
+                session TEXT, page INTEGER, target TEXT, PRIMARY KEY(session, page));
+            CREATE TABLE IF NOT EXISTS workspaces (environment TEXT PRIMARY KEY, path TEXT UNIQUE);
             CREATE TABLE IF NOT EXISTS forwards (
                 session TEXT NOT NULL, remote_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
                 PRIMARY KEY(session, remote_port)
@@ -54,6 +59,7 @@ def registry():
                 PRIMARY KEY(environment, url)
             );
         """)
+        db.execute("INSERT OR IGNORE INTO identities SELECT creator_id, creator_title FROM environments")
     return db
 
 
@@ -72,6 +78,194 @@ def scope(path):
     return folder, None
 
 
+def preferences():
+    path = Path.home() / ".config/dotfiles/browser.json"
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def details(db, env):
+    aliases, domains = [], set()
+    for key, item in preferences().get("aliases", {}).items():
+        if item["environment"] in (env["name"], env["id"]):
+            aliases.append(key)
+            domains.update(item.get("domains", []))
+    for row in db.execute("SELECT url FROM bookmarks WHERE environment=?", (env["id"],)):
+        domains.add(urlsplit(row["url"]).hostname)
+    row = db.execute("SELECT path FROM workspaces WHERE environment=?", (env["id"],)).fetchone()
+    return dict(env, aliases=aliases, domains=sorted(domains), workspace=row[0] if row else None)
+
+
+def resolve(db, name):
+    alias = preferences().get("aliases", {}).get(name)
+    if alias:
+        name = alias["environment"]
+    rows = db.execute("SELECT * FROM environments WHERE id=? OR name=? COLLATE NOCASE", (name, name)).fetchall()
+    if len(rows) != 1:
+        raise Error("Environment unknown or ambiguous. Use list and specify its ID.")
+    return rows[0]
+
+
+def workspace(db, env, link=None):
+    current = details(db, env)["workspace"]
+    if link:
+        path = Path(link).expanduser().resolve(strict=True)
+        if current and Path(current) != path:
+            raise Error("Workspace already linked. Existing data left untouched.")
+    elif current:
+        path = Path(current)
+    else:
+        slug = re.sub("[^a-z0-9]+", "-", env["name"].lower()).strip("-")[:60] or "browser"
+        base = Path.home() / "browser-workspaces"
+        base.mkdir(mode=0o700, exist_ok=True)
+        if base.is_symlink() or base.stat().st_mode & 0o077 or base.stat().st_uid != os.getuid():
+            raise Error("Workspace root must be private.")
+        path = base / slug
+        if path.exists() or path.is_symlink():
+            path = base / f"{slug}-{env['id']}"
+        path.mkdir(mode=0o700)
+    if not path.is_dir() or path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+        raise Error("Workspace must be an existing private directory owned by you (0700).")
+    if path == Path.home() or path.is_relative_to(Path.home() / ".local/state/wsl-browser"):
+        raise Error("Choose a dedicated workspace outside the browser registry.")
+    db.execute("INSERT OR IGNORE INTO workspaces VALUES (?,?)", (env["id"], str(path)))
+    if details(db, env)["workspace"] != str(path):
+        raise Error("That workspace is assigned to another environment.")
+    for folder in ("scripts", "notes", "fixtures", "results"):
+        if (path / folder).is_symlink():
+            raise Error("Workspace directories cannot be symlinks.")
+        (path / folder).mkdir(mode=0o700, exist_ok=True)
+    for template in (Path(__file__).resolve().parents[1] / "config/browser-workspace",
+                     Path.home() / ".config/dotfiles/browser-workspace"):
+        for source in template.rglob("*"):
+            if not source.is_file() or source.is_symlink():
+                continue
+            dest = path / source.relative_to(template)
+            if not dest.resolve().is_relative_to(path) or dest.exists() or dest.is_symlink():
+                continue
+            dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with dest.open("xb") as out:
+                out.write(source.read_bytes())
+    return path
+
+
+def identify(db, args):
+    title = getattr(args, "chat_title", None)
+    if title:
+        db.execute("INSERT OR REPLACE INTO identities VALUES (?,?)", (args.chat_id, title))
+    if not db.execute("SELECT 1 FROM identities WHERE chat=?", (args.chat_id,)).fetchone():
+        raise Error("Identify this chat first. Supply --chat-id and --chat-title to start.")
+
+
+def members(db, daemon):
+    return [dict(r) for r in db.execute("""
+        SELECT s.chat, i.title FROM participants p JOIN sessions s ON s.id=p.session
+        JOIN identities i ON s.chat=i.chat WHERE p.daemon=? ORDER BY p.rowid""", (daemon,))]
+
+
+def daemon_for(db, session):
+    row = db.execute("SELECT daemon FROM participants WHERE session=?", (session,)).fetchone()
+    return row[0] if row else session
+
+
+def endpoint(env):
+    port, suffix = (persistent_root(env["id"]) / "DevToolsActivePort").read_text().splitlines()[:2]
+    if not port.isdecimal() or not re.fullmatch(r"/devtools/browser/[a-f0-9-]+", suffix):
+        raise Error("Invalid Chrome endpoint.")
+    return f"ws://127.0.0.1:{port}{suffix}"
+
+
+def target_id(env, url):
+    import http.client
+    connection = http.client.HTTPConnection("127.0.0.1", urlsplit(endpoint(env)).port, timeout=3)
+    try:
+        connection.request("GET", "/json/list")
+        targets = json.load(connection.getresponse())
+    finally:
+        connection.close()
+    ids = [t["id"] for t in targets if t["type"] == "page" and t["url"] == url]
+    if len(ids) != 1:
+        raise Error("Could not identify a unique Chrome tab.")
+    return ids[0]
+
+
+def pages(daemon):
+    return json.loads(devtools(daemon, "list_pages", "--output-format=json", capture=True))["pages"]
+
+
+def assign_tab(db, env, session, daemon, first=False):
+    marker = "about:blank" if first else "about:blank#" + str(uuid4())
+    if not first:
+        devtools(daemon, "new_page", marker, "--background", capture=True)
+    matches = [p for p in pages(daemon) if p["url"] == marker]
+    if first and len(matches) != 1:
+        return assign_tab(db, env, session, daemon)
+    if len(matches) != 1:
+        raise Error("Could not identify new tab.")
+    page = matches[0]["id"]
+    db.execute("INSERT INTO owned_tabs VALUES (?,?,?)", (session, page, target_id(env, marker)))
+    return page
+
+
+def owned(db, session, daemon):
+    records = {row["page"]: row["target"] for row in db.execute(
+        "SELECT * FROM owned_tabs WHERE session=? ORDER BY rowid", (session,))}
+    return [dict(p, target=records[p["id"]]) for p in pages(daemon) if p["id"] in records]
+
+
+def choose_tab(db, session, daemon, page):
+    rows = owned(db, session, daemon)
+    if page is not None:
+        rows = [p for p in rows if p["id"] == int(page)]
+    if len(rows) != 1:
+        raise Error("Specify a single tab owned by this chat. Check tabs first.")
+    return rows[0]
+
+
+def run_job(db, args, env, session, daemon):
+    if args.offset < 0 or not 1 <= args.limit <= 10000:
+        raise Error("Choose a nonnegative offset and a limit from 1 through 10000.")
+    root = Path(details(db, env)["workspace"])
+    if root.is_symlink() or (root / "scripts").is_symlink() or (root / "results").is_symlink():
+        raise Error("Workspace folders cannot be symlinks.")
+    script = (root / args.script).resolve(strict=True)
+    if not script.is_relative_to(root / "scripts") or script.suffix not in (".mjs", ".js", ".cjs"):
+        raise Error("Use a reviewed JavaScript module in this workspace's scripts directory.")
+    page = choose_tab(db, session, daemon, args.page)
+    with tempfile.TemporaryDirectory(dir=browser_runtime()) as tmp:
+        out = Path(tmp) / "result"
+        job = dict(endpoint=endpoint(env), target=page["target"], script=str(script),
+                   input=json.loads(args.input), output=str(out))
+        node = shutil.which("node") or str(Path.home() / ".nvm/versions/node" / "default/bin/node")
+        command = [node, str(Path(__file__).with_name("browser-job.cjs"))]
+        if not Path(node).is_file():
+            command = ["bash", "-ec", '. "$HOME/.nvm/nvm.sh" --no-use; nvm use --silent default; exec node "$@"',
+                       "browser-job", command[1]]
+        try:
+            proc = subprocess.run(command, cwd=root, input=json.dumps(job), text=True, timeout=120,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise Error("Playwright job exceeded 120 seconds.") from None
+        if proc.returncode or not out.is_file():
+            raise Error("Playwright job failed. Check doctor, script, page and readiness.")
+        if out.stat().st_size > 16_000_000:
+            raise Error("Result exceeds 16 MB. Filter it in the script.")
+        data = json.loads(out.read_text())
+        if isinstance(data, list):
+            total = len(data)
+            data = data[args.offset:args.offset + args.limit]
+            if args.fields:
+                data = [{k: row.get(k) for k in args.fields.split(",")} for row in data if isinstance(row, dict)]
+            if args.offset or total > args.limit:
+                data = {"items": data, "offset": args.offset, "total": total}
+        payload = json.dumps(data, ensure_ascii=False)
+        if args.save or len(payload.encode()) > 8192:
+            dest = root / "results" / f"{uuid4()}.json"
+            dest.write_text(payload)
+            print(json.dumps({"file": str(dest), "bytes": dest.stat().st_size}))
+        else:
+            print(payload)
+
+
 def show_environment(env):
     print(f"{env['id']}  {env['name']}")
     print(f"  Description: {env['description']}")
@@ -85,23 +279,32 @@ def find(db, args):
     terms = (args.query or "").casefold().split()
     matches = []
     for env in db.execute("SELECT * FROM environments ORDER BY name COLLATE NOCASE, folder"):
+        env = details(db, env)
+        if args.domain and args.domain.lower() not in env["domains"]:
+            continue
         path = Path(env["folder"])
         if folder is not None and not (
             path.is_relative_to(folder) or folder.is_relative_to(path) or (repo and repo == env["repo"])
         ):
             continue
-        if all(term in f"{env['name']} {env['description']}".casefold() for term in terms):
+        if all(term in f"{env['name']} {env['description']} {env['aliases']}".casefold() for term in terms):
             matches.append(env)
+    if args.json:
+        print(json.dumps(matches))
+        return
     if not matches:
         print("No matching browser environments.")
     for env in matches:
         show_environment(env)
+        if env["aliases"]:
+            print("  Aliases:", ", ".join(env["aliases"]))
 
 
 def create(db, args):
     folder, repo = scope(args.path)
     env_id = str(uuid4())
     with db:
+        identify(db, args)
         result = db.execute(
             """INSERT INTO environments VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(folder, name COLLATE NOCASE) DO NOTHING""",
@@ -117,6 +320,15 @@ def user_runtime():
     if not runtime.is_dir() or runtime.stat().st_uid != os.getuid():
         raise Error(f"WSL user runtime directory is unavailable: {runtime}")
     return runtime
+
+
+def devtools_installed():
+    if shutil.which("chrome-devtools"):
+        return True
+    if not (Path.home() / ".nvm/nvm.sh").is_file():
+        return False
+    return subprocess.run(["bash", "-ec", '. "$HOME/.nvm/nvm.sh" --no-use; nvm use --silent default; command -v chrome-devtools'],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def devtools(session, *arguments, capture=False, visible=False):
@@ -141,7 +353,7 @@ def devtools(session, *arguments, capture=False, visible=False):
         raise Error("Install the standalone chrome-devtools CLI in WSL and add it to PATH.")
     return subprocess.run(
         [*command, *arguments], env=env, text=True, stdout=subprocess.PIPE if capture else None,
-        check=True,
+        stderr=subprocess.PIPE if capture else None, check=True,
     ).stdout
 
 
@@ -218,22 +430,47 @@ def start(db, env, args):
     with db:
         # Serialize starts so two invocations for the same chat cannot replace each other's daemon.
         db.execute("BEGIN IMMEDIATE")
+        identify(db, args)
         db.execute(
             "INSERT OR IGNORE INTO sessions VALUES (?, ?, ?)",
             (env["id"], args.chat_id, str(uuid4())),
         )
         session = session_id(db, args)
-        mode = live_mode(session)
+        daemon = daemon_for(db, session)
+        mode = live_mode(daemon)
         owner = profile_owner(db, env["id"])
-        if mode and owner == session and args.temporary:
+        if mode and owner == daemon and args.temporary:
             raise Error("Stop your persistent session before starting a temporary one.")
         requested_mode = "headless" if args.invisible else "visible"
         if mode and (mode != requested_mode or proxy):
             raise Error("Session is already running. Stop it explicitly before changing mode or proxy.")
+        if args.join and (args.temporary or proxy):
+            raise Error("Join inherits the existing profile and proxy.")
+        if mode and args.join and owner != daemon:
+            raise Error("Stop your temporary session before joining.")
         if mode is None:
+            if owner and (owner == daemon or not live_mode(owner)):
+                db.execute("DELETE FROM owned_tabs WHERE session IN (SELECT session FROM participants WHERE daemon=?)", (owner,))
+                db.execute("DELETE FROM participants WHERE daemon=?", (owner,))
+                db.execute("DELETE FROM profile_owners WHERE session=?", (owner,))
+                owner = None
+            if args.join:
+                if not owner or not members(db, owner):
+                    raise Error("No shareable session. Start normally after any legacy browser finishes.")
+                if live_mode(owner) != requested_mode:
+                    raise Error("Join cannot change the browser mode.")
+                other = members(db, owner)
+                page = assign_tab(db, env, session, owner)
+                db.execute("INSERT INTO participants VALUES (?,?)", (session, owner))
+                print(f"Joined with tab {page}. Please tell the original chat and other participants yourself that you joined.")
+                for member in other:
+                    print(f"  {member['title']} ({member['chat']})")
+                print(f"Relay: I joined {env['name']} as {members(db, owner)[-1]['title']} ({args.chat_id}) in my own tab.")
+                return
             if not args.temporary:
-                if owner and owner != session and live_mode(owner):
-                    raise Error("Environment profile is busy in another chat. Wait for it to stop before retrying.")
+                workspace(db, env)
+                if owner and owner != session:
+                    raise Error("Environment profile is busy. Use --join explicitly to share, or wait.")
                 db.execute("INSERT OR REPLACE INTO profile_owners VALUES (?, ?)", (env["id"], session))
             elif owner == session:
                 db.execute("DELETE FROM profile_owners WHERE session = ?", (session,))
@@ -249,6 +486,17 @@ def start(db, env, args):
                 "--chromeArg=--force-prefers-no-reduced-motion",
                 "--allowUnrestrictedPaths=false", "--performanceCrux=false",
             ]
+            if not args.temporary:
+                launch.extend(["--chromeArg=--remote-debugging-port=0", "--chromeArg=--remote-debugging-address=127.0.0.1"])
+                if not args.invisible:
+                    # Chrome suppresses its save-password bubble under --enable-automation.
+                    # Keep the debugging transport and use the user's Linux keyring.
+                    launch.extend([
+                        "--ignoreDefaultChromeArg=--enable-automation",
+                        "--ignoreDefaultChromeArg=--password-store=basic",
+                        "--ignoreDefaultChromeArg=--use-mock-keychain",
+                        "--chromeArg=--password-store=gnome-libsecret",
+                    ])
             if proxy:
                 launch.append(f"--proxyServer={proxy}")
             try:
@@ -261,13 +509,16 @@ def start(db, env, args):
                 devtools(session, *launch, visible=not args.invisible)
                 # The CLI starts Chrome lazily; this opens only the initial blank page.
                 devtools(session, "list_pages", capture=True)
+                if not args.temporary and (root / "DevToolsActivePort").exists():
+                    db.execute("INSERT INTO participants VALUES (?,?)", (session, session))
+                    assign_tab(db, env, session, session, first=True)
             except (subprocess.CalledProcessError, Error, OSError):
                 if live_mode(session):
                     devtools(session, "stop", capture=True)
                 remove_seeded_profile(session)
                 raise
     print(f"Session: {session} ({mode})")
-    print("Profile:", "persistent" if profile_owner(db, env["id"]) == session else "temporary")
+    print("Profile:", "persistent" if profile_owner(db, env["id"]) == daemon_for(db, session) else "temporary")
 
 
 def session_id(db, args):
@@ -367,7 +618,23 @@ def open_url(db, session, args):
         port, new_forward = forwarded_port(db, session, url.port)
         target = url._replace(netloc=f"{url.hostname}:{port}").geturl()
     try:
-        open_tab(session, target, args.background)
+        daemon = daemon_for(db, session)
+        if members(db, daemon):
+            env = resolve(db, args.environment)
+            tabs = owned(db, session, daemon)
+            if len(tabs) == 1 and tabs[0]["url"].split("#")[0] == "about:blank" and not args.background:
+                page = tabs[0]["id"]
+            else:
+                page = assign_tab(db, env, session, daemon)
+            result = json.loads(devtools(daemon, "navigate_page", str(page), "--url", target,
+                                         "--output-format=json", capture=True))
+            if "Successfully navigated" not in result.get("message", ""):
+                raise Error("Navigation failed.")
+            if not args.background:
+                devtools(daemon, "select_page", str(page), capture=True)
+            print(f"Tab: {page}")
+        else:
+            open_tab(session, target, args.background)
     except (Error, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         if new_forward:
             close_forward(forward_socket(session, url.port))
@@ -400,13 +667,21 @@ def manage_bookmarks(db, args):
 
 
 def operate(db, args):
-    env = db.execute("SELECT * FROM environments WHERE id = ?", (args.environment,)).fetchone()
-    if env is None:
-        raise Error(f"Unknown environment: {args.environment}")
+    env = resolve(db, args.environment)
+    args.environment = env["id"]
+    if args.action == "workspace":
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            print(workspace(db, env, args.link))
+        return
     if args.action == "show":
+        if args.json:
+            print(json.dumps(details(db, env)))
+            return
         show_environment(env)
+        print("  Workspace:", details(db, env)["workspace"] or "(created on first use)")
         rows = db.execute("SELECT id FROM sessions WHERE environment = ?", (env["id"],))
-        count = sum(live_mode(row["id"]) is not None for row in rows)
+        count = sum(live_mode(daemon_for(db, row["id"])) is not None for row in rows)
         print(f"  Running sessions: {count}")
     elif args.action == "start":
         start(db, env, args)
@@ -421,16 +696,31 @@ def operate(db, args):
                    for arg in tool[1:] if arg.startswith("-")):
                 raise Error("The wrapper selects the session; do not pass a session ID to Chrome DevTools.")
         with db:
-            if args.action in {"open", "stop"}:
+            if args.action in {"open", "stop", "handoff"}:
                 db.execute("BEGIN IMMEDIATE")
             session = session_id(db, args)
-            mode = live_mode(session) if session else None
+            daemon = daemon_for(db, session)
+            mode = live_mode(daemon) if daemon else None
+            roster = members(db, daemon) if mode else []
+            if args.action not in {"stop", "status"} and mode:
+                identify(db, args)
             if args.action == "status":
+                owner = profile_owner(db, env["id"])
+                busy = bool(not mode and owner and owner != session and live_mode(owner))
+                if busy:
+                    roster = members(db, owner)
+                if args.json:
+                    print(json.dumps(dict(session=session, mode=mode, busy=busy, participants=roster,
+                                          workspace=details(db, env)["workspace"],
+                                          engines=["devtools", "playwright"] if roster else ["devtools"] if mode else [])))
+                    return
+                for person in roster:
+                    print(f"  {person['title']} ({person['chat']})")
                 print(f"Session: {session or '(none)'} ({mode or 'stopped'})")
                 owner = profile_owner(db, env["id"])
                 if mode:
-                    print("Profile:", "persistent" if owner == session else "temporary")
-                elif owner and owner != session and live_mode(owner):
+                    print("Profile:", "persistent" if owner == daemon else "temporary")
+                elif busy:
                     print("Profile: busy in another chat")
                 else:
                     print("Profile: persistent on next start")
@@ -443,18 +733,81 @@ def operate(db, args):
                 for control in forward_socket(session, 0).parent.glob(f"{session}-*"):
                     close_forward(control)
                 db.execute("DELETE FROM forwards WHERE session = ?", (session,))
-                if mode:
-                    devtools(session, "stop")
+                if len(roster) > 1:
+                    mine = owned(db, session, daemon)
+                    if mine and len(mine) == len(pages(daemon)):
+                        raise Error("Another participant must open a tab before you close the final tab.")
+                    for tab in mine:
+                        devtools(daemon, "close_page", str(tab["id"]), capture=True)
+                    if session == daemon:
+                        db.execute("UPDATE sessions SET id=? WHERE id=?", (str(uuid4()), session))
+                    print("Detached. Other participants remain connected.")
                 else:
-                    print("Session is already stopped; forwards cleaned up.")
-                db.execute("DELETE FROM profile_owners WHERE session = ?", (session,))
+                    if mode:
+                        devtools(daemon, "stop")
+                    else:
+                        print("Session is already stopped. Forwards cleaned up.")
+                    db.execute("DELETE FROM profile_owners WHERE session=?", (daemon,))
+                    db.execute("DELETE FROM owned_tabs WHERE session IN (SELECT session FROM participants WHERE daemon=?)", (daemon,))
+                    db.execute("DELETE FROM participants WHERE daemon=?", (daemon,))
+                db.execute("DELETE FROM participants WHERE session=?", (session,))
+                db.execute("DELETE FROM owned_tabs WHERE session=?", (session,))
                 remove_seeded_profile(session)
             elif mode is None:
                 raise Error("This chat has no running session for this environment; use start.")
             elif args.action == "open":
                 open_url(db, session, args)
+            elif args.action == "tabs":
+                rows = owned(db, session, daemon) if roster else pages(daemon)
+                print(json.dumps([dict(id=r["id"], host=urlsplit(r["url"]).hostname) for r in rows]))
+            elif args.action == "handoff" and roster:
+                page = choose_tab(db, session, daemon, args.page)
+                dest = db.execute("SELECT id FROM sessions WHERE chat=? AND environment=?", (args.to, env["id"])).fetchone()
+                if not dest or not any(person["chat"] == args.to for person in roster):
+                    raise Error("Recipient must first join this browser.")
+                db.execute("UPDATE owned_tabs SET session=? WHERE session=? AND page=?", (dest[0], session, page["id"]))
+            elif args.action == "playwright" and roster:
+                run_job(db, args, env, session, daemon)
+            elif args.action != "run":
+                raise Error("Requires a current persistent session.")
+            elif roster:
+                scoped_tool(db, session, daemon, tool)
             else:
                 devtools(session, *tool)
+
+
+def scoped_tool(db, session, daemon, tool):
+    if tool[0] == "list_pages":
+        print(json.dumps({"pages": [{k: v for k, v in r.items() if k != "target"}
+                                    for r in owned(db, session, daemon)]}))
+        return
+    if tool[0] in {"new_page", "open_page"}:
+        raise Error("Use open to register a tab.")
+    if len(members(db, daemon)) > 1:
+        flags = [a for a in tool if a.startswith("-")]
+        if any(re.sub("[_-]", "", a.split("=")[0]).lower() in
+               {"pageid", "serviceworkerid", "includeallpages", "browsercontext", "targetid"} for a in flags):
+            if tool[0] == "evaluate_script" and tool.count("--pageId") == 1:
+                i = tool.index("--pageId")
+                if len(tool) <= i + 1 or any(a not in ("--pageId", "--output-format=json") for a in flags):
+                    raise Error("Use one --pageId.")
+                page = tool[i+1]
+            else:
+                raise Error("Use a positional page ID in shared sessions.")
+        elif tool[0] in {"navigate_page", "close_page", "select_page", "take_snapshot", "take_screenshot",
+                         "click", "hover", "fill", "press_key", "type_text", "wait_for", "scroll",
+                         "handle_dialog", "fill_form", "upload_file", "drag", "resize_page"} and len(tool) > 1:
+            page = tool[1]
+        else:
+            raise Error("Use a page-scoped tool with an explicit page ID in a shared browser.")
+        choose_tab(db, session, daemon, page)
+        if tool[0] == "close_page" and len(pages(daemon)) <= 1:
+            raise Error("Cannot close the final tab while sharing.")
+        output = devtools(daemon, *tool, capture=True)
+        if tool[0] not in {"close_page", "select_page"}:
+            print(output, end="")
+        return
+    devtools(daemon, *tool)
 
 
 def nonempty(value):
@@ -470,6 +823,13 @@ def parser():
     search.add_argument("--here", action="store_true", help="match this folder and its Git repo")
     search.add_argument("--path", help="match the given WSL folder and its Git repo")
     search.add_argument("--query", help="match words in the name and description")
+    search.add_argument("--domain")
+    search.add_argument("--json", action="store_true")
+    actions.add_parser("list", parents=[search], add_help=False)
+    actions.add_parser("doctor").add_argument("--json", action="store_true")
+    ws = actions.add_parser("workspace")
+    ws.add_argument("environment")
+    ws.add_argument("--link")
     new = actions.add_parser("create", help="register an environment without starting Chrome")
     new.add_argument("--name", required=True, type=nonempty)
     new.add_argument("--description", required=True, type=nonempty)
@@ -478,6 +838,7 @@ def parser():
     new.add_argument("--chat-title", required=True, type=nonempty)
     show = actions.add_parser("show", help="show environment metadata and running session count")
     show.add_argument("environment")
+    show.add_argument("--json", action="store_true")
     bookmarks = actions.add_parser("bookmarks", help="curate an environment's Chrome bookmarks bar")
     items = bookmarks.add_subparsers(dest="bookmark_action", required=True)
     for action in ("list", "add", "remove"):
@@ -488,6 +849,9 @@ def parser():
         if action == "add":
             command.add_argument("--title", required=True, type=nonempty)
     for action, help_text in [
+        ("tabs", "list this chat's tab IDs and hosts"),
+        ("handoff", "transfer a tab to another participant"),
+        ("playwright", "run a trusted workspace module"),
         ("start", "start or reuse this chat's Chrome session"),
         ("status", "check this chat's session without starting Chrome"),
         ("stop", "close this chat's session and forwards, keeping persistent data"),
@@ -497,7 +861,22 @@ def parser():
         command = actions.add_parser(action, help=help_text)
         command.add_argument("--chat-id", required=True, type=nonempty)
         command.add_argument("environment")
+        if action == "status":
+            command.add_argument("--json", action="store_true")
+        if action == "handoff":
+            command.add_argument("--to", required=True)
+            command.add_argument("--page", type=int, required=True)
+        if action == "playwright":
+            command.add_argument("--page", type=int)
+            command.add_argument("--script", required=True)
+            command.add_argument("--input", default="{}")
+            command.add_argument("--save", action="store_true")
+            command.add_argument("--offset", type=int, default=0)
+            command.add_argument("--limit", type=int, default=50)
+            command.add_argument("--fields")
         if action == "start":
+            command.add_argument("--join", action="store_true", help="explicitly share a live profile in a new tab")
+            command.add_argument("--chat-title", type=nonempty, help="required on first use")
             command.add_argument("--temporary", action="store_true",
                                  help="use a disposable chat profile instead of the environment profile")
             command.add_argument("--invisible", action="store_true",
@@ -513,8 +892,33 @@ def parser():
     return cli
 
 
+def menu(db):
+    def pick(items):
+        return subprocess.run(["fzf", "--no-multi"], input="\n".join(items), text=True,
+                              stdout=subprocess.PIPE).stdout.strip()
+    chosen = pick([r["id"] + "  " + r["name"] for r in db.execute("SELECT * FROM environments ORDER BY name")])
+    if not chosen:
+        return
+    env = chosen.split()[0]
+    action = pick(["show", "workspace", "bookmarks", "status", "tabs", "start", "join", "stop"])
+    if not action:
+        return
+    argv = [action, env]
+    if action == "bookmarks":
+        argv = ["bookmarks", "list", env]
+    elif action not in ("show", "workspace"):
+        chat = os.environ.get("CODEX_THREAD_ID") or input("Your chat ID > ")
+        argv.extend(["--chat-id", chat])
+        if action in ("start", "join"):
+            argv[0] = "start"
+            argv.extend(["--chat-title", input("Your chat title > ")])
+            if action == "join":
+                argv.append("--join")
+    operate(db, parser().parse_args(argv))
+
+
 def main():
-    args = parser().parse_args()
+    args = parser().parse_args() if len(sys.argv)>1 else None
     os.umask(0o077)
     try:
         if not sys.platform.startswith("linux") or "microsoft-standard-wsl2" not in (
@@ -522,7 +926,16 @@ def main():
         ):
             raise Error("This command must run inside WSL2 (locally or via ssh wsl).")
         with closing(registry()) as db:
-            if args.action == "find":
+            if args is None:
+                menu(db)
+            elif args.action == "doctor":
+                checks = {"chrome": Path("/usr/bin/google-chrome").is_file(),
+                          "devtools": devtools_installed(),
+                          "playwright": (Path.home()/".local/share/dotfiles/playwright-cli/current/node_modules/playwright").is_dir(),
+                          "display": Path("/tmp/.X11-unix/X0").is_socket(), "fzf": bool(shutil.which("fzf"))}
+                print(json.dumps(checks, indent=None if args.json else 2))
+                return int(not all(checks.values()))
+            elif args.action in ("find", "list"):
                 find(db, args)
             elif args.action == "create":
                 create(db, args)
@@ -532,8 +945,6 @@ def main():
         print(f"dotfiles wsl-browser: {exc}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as exc:
-        if exc.output:
-            print(exc.output.strip(), file=sys.stderr)
         print(f"dotfiles wsl-browser: Chrome DevTools failed (exit {exc.returncode}).", file=sys.stderr)
         return 1
     return 0
