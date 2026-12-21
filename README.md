@@ -194,10 +194,10 @@ dotfiles clipboard                     # verify CopyQ history and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
 
-### Mac studio
+### Mac Rex connections
 
-The [mac-studio profile](docs/mac-studio.md) sets up a Rex launcher and the local
-Python tools for sticker layouts. It leaves native printer queues and shell settings alone.
+The [mac-rex profile](docs/mac-rex.md) saves Desktop and IdeaPad as SSH hosts in Rex.
+Open Rex and start or resume chats manually.
 
 ### Rex
 
