@@ -8060,7 +8060,7 @@ def cmd_update(args: argparse.Namespace) -> None:
     if profile.get("features", {}).get("mac_rex"):
         if platform.system() != "Darwin":
             raise DotError("The mac-rex profile only runs on macOS.")
-        raise DotError("Use apply --profile mac-rex to save Rex connections.")
+        raise DotError("Use apply --profile mac-rex to install Rex and save connections.")
     if profile.get("features", {}).get("windows_inventory_only"):
         raise DotError(
             "Windows is inventory-only; update applications with their native "
@@ -8611,7 +8611,7 @@ def palette_execute(action: Any, *, pause: bool = True) -> bool:
 
 
 PROFILE_DESCRIPTIONS = {
-    "mac-rex": "macOS Rex connections to Desktop and IdeaPad",
+    "mac-rex": "macOS Rex installation and connections",
     "kubuntu-laptop": "Native Kubuntu laptop with KDE and hardware integration",
     "kubuntu-desktop": "Native Kubuntu desktop with shared KDE workstation policy",
     "wsl-personal": "Personal Ubuntu environment inside Windows",
