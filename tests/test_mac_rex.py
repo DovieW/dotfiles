@@ -90,3 +90,28 @@ class RexInstallTest(unittest.TestCase):
                 self.module["install"](self.home / "Rex.app")
             self.assertEqual(run.call_count, 1)
             self.assertFalse((self.home / "Rex.app").exists())
+
+    def test_app_directory_merge(self):
+        import json
+        doc = {"formatVersion": 1, "records": [
+            {"name": "Other", "id": "f" * 32, "locators": ["ssh://other"], "icon": "star"}]}
+        desired = {"Desktop": "ssh://one"}
+        rows = [{"host": {"id": "host:" + "a" * 32, "label": "Desktop"}}]
+        missing = self.module["missing_app"]
+        save = self.module["save_app"]
+        with patch.dict(save.__globals__, directory=lambda: doc), patch("subprocess.run") as run:
+            save(doc, missing(desired, doc), rows)
+            saved = json.loads(bytes.fromhex(run.call_args.args[0][-1]))
+        self.assertEqual(saved["records"][0], doc["records"][0])
+        self.assertEqual(saved["records"][1]["id"], "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")
+        self.assertEqual(missing(desired, saved), {})
+        with self.assertRaises(SystemExit):
+            missing({"Desktop": "ssh://wrong"}, saved)
+
+    def test_check_rejects_cli_only(self):
+        sync = self.module["sync"]
+        with patch.dict(sync.__globals__, ensure_rex=lambda check: "rex",
+                        directory=lambda: {"records": []}), patch("subprocess.run") as run:
+            with self.assertRaisesRegex(SystemExit, "Missing Rex.app"):
+                sync(True)
+            run.assert_not_called()
