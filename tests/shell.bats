@@ -734,3 +734,17 @@ make_imagegen_release() {
   run bash --noprofile --norc -c 'source "$1"; ! declare -F cclip' _ "$BATS_TEST_DIRNAME/../config/shell/git-bash.sh"
   [ "$status" -eq 0 ]
 }
+
+@test "interactive Bash keeps the zoxide hook after the custom prompt" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/zoxide" <<'STUB'
+#!/bin/bash
+[[ $* == 'init bash' ]] || exit 1
+echo 'PROMPT_COMMAND="${PROMPT_COMMAND};__zoxide_hook"'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/zoxide"
+  run env HOME="$BATS_TEST_TMPDIR" PATH="$BATS_TEST_TMPDIR/bin:$PATH" DOTFILES_ROOT="$BATS_TEST_DIRNAME/.." \
+    bash --noprofile --rcfile "$BATS_TEST_DIRNAME/../config/shell/bashrc" \
+    -ic '[[ $PROMPT_COMMAND == "__dot_bash_prompt_command;__zoxide_hook" ]]'
+  [ "$status" -eq 0 ]
+}
