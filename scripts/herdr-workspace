@@ -415,6 +415,27 @@ def refresh(client, store, epoch, closed=None):
             remember(state, closed, epoch)
 
 
+def prepare_pickers(root, directory):
+    """Before Herdr starts, mark only plain restored workspaces for a picker."""
+    saved = root / "session.json"
+    if not saved.exists():
+        return
+    for workspace in json.loads(saved.read_text())["workspaces"]:
+        tabs = workspace["tabs"]
+        # Native resume can queue input before any agent is visible in process_info.
+        # Treat unknown pane metadata conservatively, including managed agents.
+        if any(set(pane) != {"cwd"} for tab in tabs for pane in tab["panes"].values()):
+            continue
+        tab = tabs[workspace["active_tab"]]
+        focused = str(tab["focused"])
+        number = workspace["public_pane_numbers"][focused]
+        wid = workspace["id"]
+        cwd = tab["panes"][focused]["cwd"]
+        if (wid.isalnum() and isinstance(number, int) and isinstance(cwd, str)
+                and Path(cwd).is_absolute()):
+            (directory / f"{wid}:p{number}").write_text(cwd + "\n")
+
+
 def watch_session(path):
     client, store = Client(path), Store(path)
     epoch = client.epoch()
@@ -561,6 +582,9 @@ def reopen(client, store):
 
 
 def main():
+    if sys.argv[1:2] == ["prepare-pickers"]:
+        prepare_pickers(herdr_root(), Path(os.environ["RUNTIME_DIRECTORY"]))
+        return 0
     if sys.argv[1:2] == ["configure-prompt-hook"]:
         return configure_prompt_hook("--check" in sys.argv[2:])
     if sys.argv[1:2] == ["prompt-hook"]:

@@ -1,5 +1,7 @@
 # Powerlevel10k instant prompt must remain near the top.
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+# The picker needs the terminal before the first prompt.
+if [[ ! -f "${RUNTIME_DIRECTORY:-/dev/null}/${HERDR_PANE_ID:-}" &&
+      -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
 
@@ -130,3 +132,7 @@ fpath=("/home/dovie/.local/share/zsh/site-functions" $fpath)
 # >>> Codex installer >>>
 export PATH="/home/dovie/.local/bin:$PATH"
 # <<< Codex installer <<<
+
+if [[ -o interactive && -o login ]]; then
+  dot_herdr_startup_picker
+fi

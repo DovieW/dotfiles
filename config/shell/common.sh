@@ -201,3 +201,18 @@ dot_ssh_select() {
   )"
   [ -n "$host" ] && command ssh "$host"
 }
+
+# Only the first interactive shell started by this Herdr server can claim a picker.
+# Run it directly before reading commands. Never type into an existing terminal.
+dot_herdr_startup_picker() {
+  local marker saved_cwd
+  [[ -n ${HERDR_PANE_ID:-} && ${SYSTEMD_EXEC_PID:-} == "$PPID" &&
+     -n ${XDG_RUNTIME_DIR:-} && ${RUNTIME_DIRECTORY:-} == "$XDG_RUNTIME_DIR/dot-herdr-pickers" &&
+     ${HERDR_PANE_ID} != */* && -t 0 && -t 1 ]] || return 0
+  marker="$RUNTIME_DIRECTORY/$HERDR_PANE_ID"
+  [[ -f "$marker" ]] || return 0
+  IFS= read -r saved_cwd < "$marker" || return 0
+  command unlink "$marker" || return 0
+  [[ "$saved_cwd" == "$PWD" ]] || return 0
+  crf --cwd
+}

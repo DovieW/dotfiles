@@ -80,3 +80,5 @@ __dot_bash_prompt 0
 if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init bash)"
 fi
+
+dot_herdr_startup_picker
