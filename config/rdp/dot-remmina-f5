@@ -187,11 +187,17 @@ source = Path(sys.argv[-1]).expanduser()
 if not source.is_file():
     fail(f"cannot read {source}")
 
-# F5 downloads can be UTF-8 or UTF-16LE. Removing NULs yields the ASCII field
-# names and values used by these launch files without logging their token.
+# Keep the first key and non-ASCII values intact in Windows portal files.
 with source.open("rb") as source_file:
     source_identity = file_identity(os.fstat(source_file.fileno()))
-    text = source_file.read().replace(b"\0", b"").decode("utf-8", "replace")
+    raw = source_file.read()
+if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+    encoding = "utf-16"
+elif b"\0" in raw[:16]:
+    encoding = "utf-16-le"
+else:
+    encoding = "utf-8-sig"
+text = raw.decode(encoding, "replace")
 fields: dict[str, str] = {}
 for raw_line in text.splitlines():
     line = raw_line.rstrip("\r")

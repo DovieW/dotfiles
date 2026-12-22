@@ -31,7 +31,7 @@ esac
 # helper creates a permission-locked, short-lived profile from the downloaded
 # file and never commits or logs the company gateway, target, or token.
 if LC_ALL=C tr -d '\000\r' <"$rdp_file" |
-  grep -Eaiq '^gatewayaccesstoken:s:.+$'; then
+  LC_ALL=C grep -Eai $'^(\xff\xfe|\xfe\xff|\xef\xbb\xbf)?gatewayaccesstoken:s:.+$' >/dev/null; then
   remmina_helper="${DOT_REMMINA_F5_HELPER:-$HOME/.local/bin/dot-remmina-f5}"
   if [[ ! -x "$remmina_helper" ]]; then
     message="The managed Remmina launcher is missing. Run: dotfiles apply --profile kubuntu-laptop --tags rdp"

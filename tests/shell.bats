@@ -329,6 +329,38 @@ CLIENT
   [ -e "$download" ]
 }
 
+@test "work portal preserves the first field and non-ASCII names in Windows downloads" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  download="$BATS_TEST_TMPDIR/Work file.rdp"
+  printf '#!/bin/sh\nexit 9\n' >"$BATS_TEST_TMPDIR/sdl-freerdp"
+  printf '#!/bin/sh\ngrep "^server=" "$2"\nrm "$2"\n' >"$DOT_REMINENOW_CLIENT"
+  chmod +x "$DOT_REMINENOW_CLIENT" "$BATS_TEST_TMPDIR/sdl-freerdp"
+  for encoding in utf-16 utf-16-le utf-8-sig; do
+    for first in token target; do
+      python3 - "$download" "$encoding" "$first" <<'PYDATA'
+from pathlib import Path
+import sys
+fields = ["full address:s:café.example.test", "gatewayhostname:s:gw.example.test", "gatewayaccesstoken:s:fixture"]
+if sys.argv[3] == "token":
+    fields.reverse()
+Path(sys.argv[1]).write_bytes(("\r\n".join(fields) + "\r\n" + "extra:s:x\r\n" * 9000).encode(sys.argv[2]))
+PYDATA
+      touch "$XDG_RUNTIME_DIR/reminenow-next-f5"
+      run "$launcher" "$download"
+      [ "$status" -eq 0 ]
+      [ "$output" = "server=café.example.test" ]
+    done
+  done
+}
+
 @test "one work launch opt-in expires and never changes the normal desktop handler" {
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
