@@ -8,6 +8,13 @@
       "tag_regex": "^desktop-v[0-9.]+$",
       "asset_regex": "^Bitwarden-[0-9.]+-amd64\\.deb$"
     },
+    "dbvr": {
+      "channel": "stable",
+      "source": "dbeaver/dbvr",
+      "tag_glob": "[0-9]*",
+      "tag_regex": "^[0-9]+(\\.[0-9]+)+$",
+      "asset_regex": "^dbvr-ce-[0-9.]+-linux-x86_64\\.deb$"
+    },
     "filmcraft": {
       "channel": "stable",
       "source": "storytold/filmcraft",

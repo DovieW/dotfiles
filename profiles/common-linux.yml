@@ -61,7 +61,7 @@
       "zsh-syntax-highlighting"
     ],
     "npm": ["cf"],
-    "deb": [],
+    "deb": ["dbvr"],
     "snap": [],
     "pkg": [],
     "winget": [],

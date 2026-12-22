@@ -2724,6 +2724,16 @@ else:
         self.assertIn("git ls-remote --tags", resolver)
         self.assertIn("releases/tags/$latest_tag", resolver)
 
+    def test_dbvr_on_wsl_and_kubuntu(self):
+        profile = runpy.run_path(str(DOT))["load_profile"]
+        for name in ("wsl-work", "wsl-personal", "kubuntu-desktop", "kubuntu-laptop"):
+            with self.subTest(name=name):
+                self.assertEqual(profile(name)["packages"]["deb"].count("dbvr"), 1)
+        package = json.loads((ROOT / "packages/external-deb.yml").read_text())["packages"]["dbvr"]
+        self.assertEqual(package["source"], "dbeaver/dbvr")
+        self.assertRegex("dbvr-ce-26.3.1-linux-x86_64.deb", package["asset_regex"])
+        self.assertNotRegex("dbvr-ce-26.3.1-linux-aarch64.deb", package["asset_regex"])
+
     def test_kubuntu_installs_teams_for_linux(self):
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         package = json.loads(
