@@ -415,70 +415,6 @@ def refresh(client, store, epoch, closed=None):
             remember(state, closed, epoch)
 
 
-def startup_eligible(previous, current):
-    """Match the saved stable IDs, split topology and directory before opening anything."""
-    for wid, workspace in previous.items():
-        restored = current.get(wid, {})
-        tabs = {tab["id"]: tab for tab in restored.get("tabs", [])}
-        candidates = []
-        for tab in sorted(workspace["tabs"], key=lambda tab: tab["id"] != workspace["active_tab"]):
-            now = tabs.get(tab["id"])
-            if not now or tab["tree"] != now["tree"]:
-                continue
-            for pane_id in sorted(leaves(tab["tree"]), key=lambda pane: pane != tab["focused"]):
-                pane = tab["panes"][pane_id]
-                target = now["panes"][pane_id]
-                cwd = Path(pane.get("cwd") or "")
-                if (pane.get("agent") in (None, "codex") and not target.get("agent")
-                        and cwd.is_absolute() and cwd.is_dir() and target.get("cwd")
-                        and Path(target["cwd"]).resolve() == cwd.resolve()):
-                    was_codex = pane.get("agent") == "codex" or bool(pane.get("session"))
-                    candidates.append((was_codex, pane_id))
-        yield [pane for _, pane in sorted(candidates, key=lambda candidate: not candidate[0])]
-
-
-def start_picker(client, pane):
-    info = client.call("pane.process_info", pane_id=pane)["process_info"]
-    shell = info.get("shell_pid")
-    foreground = info.get("foreground_processes") or []
-    if (not shell or info.get("foreground_process_group_id") != shell
-            or [process.get("pid") for process in foreground] != [shell]):
-        return False
-    client.call("pane.send_input", pane_id=pane, text="crf --cwd", keys=["enter"])
-    return True
-
-
-def restore_startup(client, previous):
-    opened = 0
-    for candidates in startup_eligible(previous, capture(client.snapshot())):
-        for pane in candidates:
-            try:
-                if start_picker(client, pane):
-                    opened += 1
-                    break
-            except (OSError, ApiError, ValueError, KeyError) as error:
-                LOG.info("Startup recovery skipped %s: %s", pane, error)
-                break
-    if opened:
-        client.notice(f"Opened folder-scoped Codex chat pickers in {opened} restored workspace(s).")
-
-
-def recover_once(client, store, epoch):
-    with store.locked() as state:
-        if not state.get("epoch") or state["epoch"] == epoch or state.get("startup_epoch") == epoch:
-            return
-        previous = state["live"]
-        state["startup_epoch"] = epoch
-    if previous:
-        # The socket opens before the restored interactive shells are ready.
-        time.sleep(1)
-        try:
-            with store.operation():
-                restore_startup(client, previous)
-        except (OSError, ApiError, ValueError, KeyError, RuntimeError) as error:
-            LOG.warning("Startup recovery left panes unchanged where it could not verify them: %s", error)
-
-
 def watch_session(path):
     client, store = Client(path), Store(path)
     epoch = client.epoch()
@@ -491,8 +427,7 @@ def watch_session(path):
             response = json.loads(stream.readline())
             if "error" in response:
                 raise RuntimeError(f"Herdr event subscriptions are unavailable: {response['error']['message']}")
-            if path == herdr_root() / "herdr.sock":
-                recover_once(client, store, epoch)
+            # Keep startup passive. A shell can become a chat between a process check and input.
             refresh(client, store, epoch)
             for line in stream:
                 event = json.loads(line)
