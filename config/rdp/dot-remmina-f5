@@ -225,6 +225,12 @@ elif shutil.which("remmina") is None:
     )
 
 resolution_width, resolution_height, desktop_scale, device_scale = local_display()
+if (config_home / "dotfiles/f5-16x10").is_file():
+    # Fit a 16:10 desktop within the primary screen's physical dimensions.
+    unit = min(int(resolution_width) // 16, int(resolution_height) // 10)
+    if unit:
+        resolution_width, resolution_height = str(unit * 16), str(unit * 10)
+
 
 preferences_helper = Path(
     os.environ.get(
