@@ -99,17 +99,6 @@ class RecoveryStateTests(unittest.TestCase):
             with lock(b, thread):
                 pass
 
-    def test_startup_skips_a_busy_or_unverified_shell(self):
-        start = self.module["start_picker"]
-        client = mock.Mock()
-        for info in ({}, {"shell_pid": 100, "foreground_process_group_id": 101},
-                     {"shell_pid": 100, "foreground_process_group_id": 100,
-                      "foreground_processes": [{"pid": 100}, {"pid": 101}]}):
-            client.reset_mock()
-            client.call.return_value = {"process_info": info}
-            self.assertFalse(start(client, "w1:p1"))
-            client.call.assert_called_once_with("pane.process_info", pane_id="w1:p1")
-
 
 @unittest.skipUnless(HERDR, "Herdr integration tests require the installed binary")
 class RecoveryIntegrationTests(unittest.TestCase):
@@ -302,34 +291,38 @@ class RecoveryIntegrationTests(unittest.TestCase):
         self.assertFalse(self.arguments.exists())
         self.assertEqual(len(self.client.snapshot()["workspaces"]), 2)
 
-    def test_startup_opens_one_scoped_picker_in_each_restored_workspace(self):
-        command_log = self.root / "picker-arguments"
-        fake_picker = self.root / "bin/crf"
-        fake_picker.write_text('#!/bin/sh\nprintf "%s\\t%s\\t%s\\n" "$HERDR_PANE_ID" "$PWD" "$*" >> '
-                               + str(command_log) + '\n')
-        fake_picker.chmod(0o700)
+    def test_restart_observes_restored_panes_without_sending_input(self):
         created = self.create("saved Codex")
         wid = created["workspace"]["workspace_id"]
-        parked = self.root / "project"
-        parked.mkdir()
-        codex_tab = self.client.call("tab.create", workspace_id=wid, cwd=str(parked), focus=False)
-        pane = codex_tab["root_pane"]["pane_id"]
-        plain = self.create("plain shell")["root_pane"]["pane_id"]
+        pane = created["root_pane"]["pane_id"]
+        self.create("plain shell")
         previous = self.module["capture"](self.client.snapshot())
-        previous[wid]["tabs"][1]["panes"][pane]["agent"] = "codex"
+        previous[wid]["tabs"][0]["panes"][pane]["agent"] = "codex"
         with self.store.locked() as state:
             state["epoch"] = self.client.epoch()
             state["live"] = previous
         self.stop_server()
         self.start_server()
         self.until(lambda: self.client.snapshot())
-        self.module["recover_once"](self.client, self.store, self.client.epoch())
-        lines = self.until(lambda: command_log.exists() and len(command_log.read_text().splitlines()) >= 2
-                           and command_log.read_text().splitlines())
-        self.assertCountEqual(lines, [f"{pane}\t{parked}\t--cwd", f"{plain}\t{self.root}\t--cwd"])
+        epoch = self.client.epoch()
+        watch = self.module["watch_session"]
+        observer = mock.Mock(wraps=self.client)
+
+        def observe():
+            with contextlib.suppress(OSError):
+                watch(self.client.path)
+
+        with mock.patch.dict(watch.__globals__, {
+            "Client": lambda path: observer, "Store": lambda path: self.store,
+            "herdr_root": lambda: self.client.path.parent,
+        }):
+            self.observer = threading.Thread(target=observe, daemon=True)
+            self.observer.start()
+            self.until(lambda: json.loads(self.store.path.read_text())["epoch"] == epoch)
+            self.stop_server()
+        self.assertIn(wid, json.loads(self.store.path.read_text())["live"])
+        self.assertNotIn("pane.send_input", [call.args[0] for call in observer.call.call_args_list])
         self.assertFalse(self.arguments.exists())
-        self.module["recover_once"](self.client, self.store, self.client.epoch())
-        self.assertEqual(command_log.read_text().splitlines(), lines)
 
 
 if __name__ == "__main__":

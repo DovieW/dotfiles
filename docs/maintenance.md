@@ -319,10 +319,9 @@ only layout, labels, paths, and official Codex IDs, without terminal output,
 conversation text, environment variables, or arbitrary launch commands. This
 state remains local and is never committed or copied between computers.
 
-After a full Herdr server restart, the recovery observer opens one Codex
-chat picker per restored workspace with a matching idle shell. It prefers
-a former Codex pane, then an idle shell in the restored layout. The picker
-starts in the pane's saved directory with `crf --cwd`. Press Alt-C in the
+After a Herdr server restart, the recovery observer records the restored
+layout without sending input to panes. Run `crf --cwd` at a shell prompt
+to open the Codex chat picker in the current directory. Press Alt-C in the
 picker to toggle between that directory and all folders, Enter to resume a
 chat, or Esc to return to the shell. Plain `crf` starts with all folders.
 Herdr's native agent auto-resume is disabled for all agent types. Reconnecting
