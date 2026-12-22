@@ -122,3 +122,35 @@
       changed_when: true
       loop: ['4', '8']
       when: dot_instant_connect_old_shortcut.stdout | trim == 'ai 1 16777287'
+
+- name: Provision automatic display defaults for the IdeaPad
+  when: ansible_facts.product_name | default('') == '83JM'
+  block:
+    - name: Install DRM event support
+      become: true
+      ansible.builtin.apt:
+        name: python3-pyudev
+        state: present
+      when: "'python3-pyudev' not in ansible_facts.packages"
+
+    - name: Create display service directory
+      ansible.builtin.file:
+        path: "{{ ansible_facts.user_dir }}/.config/systemd/user"
+        state: directory
+        mode: "0755"
+
+    - name: Install the IdeaPad display service
+      ansible.builtin.copy:
+        src: "{{ dot_repo }}/config/systemd/user/dot-ideapad-displays.service"
+        dest: "{{ ansible_facts.user_dir }}/.config/systemd/user/dot-ideapad-displays.service"
+        mode: "0644"
+      register: dot_display_service
+
+    - name: Enable the IdeaPad display service
+      ansible.builtin.systemd_service:
+        name: dot-ideapad-displays.service
+        scope: user
+        daemon_reload: "{{ dot_display_service.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if dot_display_service.changed else 'started' }}"
+      when: not ansible_check_mode

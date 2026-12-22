@@ -7,9 +7,17 @@ KWin centers Instant Menu on the built-in display whenever it is enabled,
 even if an external screen is primary. With the laptop screen off, normal KDE
 placement applies. Mirrored displays show the same content on both screens.
 
+On the IdeaPad, the user service `dot-ideapad-displays` runs the Desktop Mods
+display watcher at graphical login. With the lid open, connecting one external
+monitor extends it above the primary laptop panel at 1920 × 1080 when supported.
+Otherwise it keeps the monitor's available mode. The watcher preserves scaling
+and enables KDE's Virtual Desktops Only on Primary Screen script. Manual layout
+changes last until reconnect or the next login. Multiple external monitors and
+closed-lid setups are left alone.
+
 Use Displays to extend, mirror, choose one screen or move the previously active
-window. Confirm layout changes within 15 seconds. The external pin affects the
-frontmost external window. End presentation releases the temporary power,
+window. Confirm layout changes within 15 seconds. The menu pin keeps Instant Menu above
+other windows across workspaces and overrides auto-close for that visit. End presentation releases the temporary power,
 notification and CopyQ changes. Customize reorders or hides sections.
 
 With the panel and an external monitor active, Meta+D toggles laptop windows.

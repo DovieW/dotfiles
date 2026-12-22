@@ -1,0 +1,16 @@
+[Unit]
+Description=Apply IdeaPad display defaults when a monitor connects
+After=graphical-session-pre.target
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+Environment=MODS_DISPLAY=%h/.local/lib/desktop-mods/current/platforms/linux/scripts/instant_display.py
+ExecCondition=/usr/bin/grep -qs -- --watch-monitors ${MODS_DISPLAY}
+ExecStart=/usr/bin/python3 ${MODS_DISPLAY} --watch-monitors
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
