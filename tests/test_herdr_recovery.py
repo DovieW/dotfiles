@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from unittest import mock
 import uuid
@@ -109,9 +110,12 @@ class RecoveryIntegrationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         config = self.root / "config/herdr"
         config.mkdir(parents=True)
+        managed = tomllib.loads((ROOT / "config/herdr/config.toml").read_text())
+        resume = managed["session"]["resume_agents_on_restore"]
         (config / "config.toml").write_text(
             'onboarding=false\n[terminal]\ndefault_shell="/bin/sh"\nshell_mode="non_login"\n'
             '[ui]\npane_outer_borders=false\npane_gaps=false\n'
+            f'[session]\nresume_agents_on_restore={json.dumps(resume)}\n'
         )
         fake_bin = self.root / "bin"
         fake_bin.mkdir()
@@ -295,13 +299,34 @@ class RecoveryIntegrationTests(unittest.TestCase):
         created = self.create("saved Codex")
         wid = created["workspace"]["workspace_id"]
         pane = created["root_pane"]["pane_id"]
-        self.create("plain shell")
+        session = str(uuid.uuid4())
+        self.client.call("pane.report_agent_session", pane_id=pane, source="herdr:codex",
+                         agent="codex", agent_session_id=session)
+        plain = self.create("plain shell")["root_pane"]["pane_id"]
         previous = self.module["capture"](self.client.snapshot())
-        previous[wid]["tabs"][0]["panes"][pane]["agent"] = "codex"
+        self.assertEqual(previous[wid]["tabs"][0]["panes"][pane]["session"], session)
         with self.store.locked() as state:
             state["epoch"] = self.client.epoch()
             state["live"] = previous
         self.stop_server()
+        markers = self.root / "dot-herdr-pickers"
+        markers.mkdir()
+        self.module["prepare_pickers"](self.client.path.parent, markers)
+        self.assertEqual([p.name for p in markers.iterdir()], [plain])
+        # Exercise the shell function on real Herdr PTYs with a harmless picker.
+        shell = self.root / "startup"
+        shell.write_text(
+            '#!/bin/bash\n'
+            'export SYSTEMD_EXEC_PID=$PPID HOME=$XDG_RUNTIME_DIR\n'
+            'source "$DOTFILES_ROOT/config/shell/common.sh"\n'
+            'crf() { echo "$HERDR_PANE_ID $*" >> "$XDG_RUNTIME_DIR/picks"; }\n'
+            'dot_herdr_startup_picker\ndot_herdr_startup_picker\n'
+            'export PATH="$XDG_RUNTIME_DIR/bin:$PATH"\nexec /bin/sh -i\n')
+        shell.chmod(0o700)
+        config = self.client.path.parent / "config.toml"
+        config.write_text(config.read_text().replace("/bin/sh", str(shell)))
+        self.env.update(DOTFILES_ROOT=str(ROOT), XDG_RUNTIME_DIR=str(self.root),
+                        RUNTIME_DIRECTORY=str(markers))
         self.start_server()
         self.until(lambda: self.client.snapshot())
         epoch = self.client.epoch()
@@ -319,10 +344,12 @@ class RecoveryIntegrationTests(unittest.TestCase):
             self.observer = threading.Thread(target=observe, daemon=True)
             self.observer.start()
             self.until(lambda: json.loads(self.store.path.read_text())["epoch"] == epoch)
+            self.until(self.arguments.exists)
+            self.assertEqual((self.root / "picks").read_text().splitlines(), [f"{plain} --cwd"])
             self.stop_server()
         self.assertIn(wid, json.loads(self.store.path.read_text())["live"])
         self.assertNotIn("pane.send_input", [call.args[0] for call in observer.call.call_args_list])
-        self.assertFalse(self.arguments.exists())
+        self.assertEqual(json.loads(self.arguments.read_text()), ["resume", session])
 
 
 if __name__ == "__main__":
