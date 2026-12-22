@@ -64,6 +64,7 @@ def render(original: str, desired: dict[str, str]) -> str:
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--check", action="store_true")
+parser.add_argument("--reminenow", action="store_true")
 parser.add_argument("--desktop-scale", type=int)
 parser.add_argument("--device-scale", type=int, choices=(100, 140, 180))
 args = parser.parse_args()
@@ -82,9 +83,13 @@ if args.desktop_scale is not None:
 
 path = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    / "remmina/remmina.pref"
+    / ("reminenow" if args.reminenow else "remmina")
+    / "remmina.pref"
 )
 original = path.read_text(encoding="utf-8") if path.exists() else ""
+if args.reminenow:
+    # The fork supplies the laptop defaults and lets the user rebind them.
+    desired = {key: value for key, value in desired.items() if not key.startswith("shortcutkey_")}
 managed = render(original, desired)
 
 if args.check:

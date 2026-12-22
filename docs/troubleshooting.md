@@ -141,6 +141,14 @@ and supplies no desktop credentials, the generated profile uses a placeholder
 username and an empty password to suppress Remmina's local credentials prompt.
 The gateway still authenticates the session with the downloaded token.
 
+For an opt-in Reminenow launch, use `reminenow --f5` and select a fresh
+portal download, or run `dot-remmina-f5 --reminenow FILE.rdp`. The helper
+writes preferences to `reminenow/remmina.pref` under the user configuration
+directory. Reminenow consumes the generated profile on load. The original
+download cleanup rules still apply. Automatic browser launches continue to
+use stock Remmina. If the personal build is unavailable, open a new download
+normally. Never send the same one-time file to both clients.
+
 At each launch, the managed Remmina helper queries KScreen for the primary
 display's current physical canvas and Plasma scale. It has Windows render at
 that same desktop scale while selecting FreeRDP's closest supported 100%, 140%,
