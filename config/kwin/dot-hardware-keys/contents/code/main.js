@@ -98,3 +98,25 @@ for (const desktop of [1, 2, 3]) {
         () => toggleRemminaOnDesktop(desktop)
     );
 }
+
+// Put new Reminenow sessions on the external output when the laptop is extended.
+workspace.windowAdded.connect(window => {
+    if (!window.normalWindow ||
+        String(window.resourceClass) !== "io.github.doview.Reminenow" ||
+        window.caption === "Reminenow") {
+        return;
+    }
+    const screens = workspace.screens;
+    const panel = screens.find(screen => /^(eDP|LVDS|DSI)/.test(screen.name));
+    if (!panel || screens.length !== 2) {
+        return;
+    }
+    const external = screens.find(screen => screen !== panel);
+    if (window.output !== external && window.moveableAcrossScreens) {
+        const fullscreen = window.fullScreen;
+        workspace.sendClientToScreen(window, external);
+        if (fullscreen && !window.fullScreen) {
+            window.fullScreen = true;
+        }
+    }
+});

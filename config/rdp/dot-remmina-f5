@@ -53,11 +53,45 @@ def local_display() -> tuple[str, str, str, str]:
         )
         if result.returncode != 0:
             raise RuntimeError("KScreen query failed")
-        outputs = [
-            output
-            for output in json.loads(result.stdout).get("outputs", [])
-            if output.get("connected") and output.get("enabled")
+        connected = [
+            output for output in json.loads(result.stdout).get("outputs", [])
+            if output.get("connected")
         ]
+        panels = [output for output in connected if output.get("name", "").startswith(("eDP", "LVDS", "DSI"))]
+        if len(connected) == 2 and len(panels) == 1:
+            panel = panels[0]
+            monitor = next(output for output in connected if output is not panel)
+            if monitor.get("name") and (
+                not all(output.get("enabled") for output in connected)
+                or any(output.get("replicationSource") for output in connected)
+                or (panel.get("pos") is not None and panel["pos"] == monitor.get("pos"))
+            ):
+                panel_mode = next(
+                    (mode for mode in panel["modes"] if str(mode["id"]) == str(panel["currentModeId"])),
+                    None,
+                )
+                size = panel_mode["size"] if panel_mode else panel["size"]
+                dimension = "height" if panel.get("rotation") in (2, 8) else "width"
+                logical_width = round(size[dimension] / (panel.get("scale") or 1))
+                result = subprocess.run(
+                    [
+                        doctor,
+                        f'output.{panel["name"]}.enable',
+                        f'output.{monitor["name"]}.enable',
+                        f'output.{panel["name"]}.mirror.none',
+                        f'output.{monitor["name"]}.mirror.none',
+                        f'output.{panel["name"]}.position.0,0',
+                        f'output.{monitor["name"]}.position.{logical_width},0',
+                        f'output.{panel["name"]}.priority.1',
+                    ],
+                    capture_output=True, timeout=8, env=graphical_environment(),
+                )
+                if result.returncode == 0:
+                    refreshed = subprocess.check_output(
+                        [doctor, "--json"], env=graphical_environment(), timeout=8,
+                    )
+                    connected = json.loads(refreshed)["outputs"]
+        outputs = [output for output in connected if output.get("connected") and output.get("enabled")]
         # Plasma 6 exports priority, older KScreen versions exported primary.
         primary = [candidate for candidate in outputs if candidate.get("primary")]
         if not primary:
