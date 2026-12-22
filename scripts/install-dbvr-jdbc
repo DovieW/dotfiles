@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Provision the default dbvr workspace with verified local JDBC libraries."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import urllib.request
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = {
+    "oracle": ("oracle_thin", "Oracle", "oracle.jdbc.OracleDriver",
+               "jdbc:oracle:thin:@{host}[:{port}]/{database}", "1521"),
+    "generic": ("informix", "Informix", "com.informix.jdbc.IfxDriver",
+                "jdbc:informix-sqli://{host}:{port}/{database}:INFORMIXSERVER={server}", "1533"),
+}
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        f.write(data)
+    os.replace(f.name, path)
+
+
+def install(root, check=False):
+    xml = root/"workspace6/.metadata/.config/drivers.xml"
+    doc = ET.parse(xml).getroot() if xml.exists() else ET.Element("drivers")
+    if doc.tag != "drivers":
+        raise ValueError("Unexpected drivers.xml format")
+    before = ET.tostring(doc)
+    changed = False
+    for line in (ROOT/"packages/dbvr-jdbc.sha256").read_text().splitlines():
+        digest, group, artifact, version = line.split()
+        name = f"{artifact}-{version}.jar"
+        dest = root/"drivers/local"/name
+        if dest.exists():
+            if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
+                raise ValueError(f"Existing file differs from manifest: {name}")
+        else:
+            changed = True
+            if not check:
+                url = f"https://repo.maven.apache.org/maven2/{group.replace('.', '/')}/{artifact}/{version}/{name}"
+                with urllib.request.urlopen(url, timeout=45) as response:
+                    data = response.read()
+                if hashlib.sha256(data).hexdigest() != digest:
+                    raise ValueError(f"Checksum mismatch: {name}")
+                write(dest, data)
+        key = "oracle" if group.startswith("com.oracle.") else "generic"
+        ident, label, cls, url, port = CONFIG[key]
+        provider = doc.find(f"provider[@id='{key}']")
+        if provider is None:
+            provider = ET.SubElement(doc, "provider", id=key)
+        driver = provider.find(f"driver[@id='{ident}']")
+        if driver is None:
+            driver = ET.SubElement(provider, "driver", {"id": ident, "categories": "sql",
+                "name": label, "class": cls, "url": url, "port": port, "custom": "false"})
+        if driver.get("class") != cls:
+            raise ValueError("Custom driver class found. Review before provisioning.")
+        local = "${drivers_home}/local/" + name
+        if artifact != "bson":
+            maven = f"maven:/{group}:{artifact}:RELEASE"
+            library = driver.find(f"library[@path='{maven}']")
+            if library is None:
+                library = ET.SubElement(driver, "library", type="jar", path=maven, custom="false")
+            library.set("disabled", "true")
+        if not any(lib.get("path") in (local, str(dest)) for lib in driver.findall("library")):
+            ET.SubElement(driver, "library", type="jar", path=local, custom="true")
+    if ET.tostring(doc) != before:
+        changed = True
+        if not check:
+            if xml.exists():
+                shutil.copyfile(xml, xml.with_suffix(".xml.pre-dbvr"))
+            ET.indent(doc)
+            write(xml, ET.tostring(doc, encoding="utf-8", xml_declaration=True))
+    return changed
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    os.umask(0o077)
+    print("changed" if install(Path.home()/".local/share/DBeaverData", parser.parse_args().check) else "ok")

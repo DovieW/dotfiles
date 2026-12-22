@@ -428,6 +428,30 @@
       when: not item.skipped | default(false)
       tags: [packages, app-updates]
 
+    - name: Provision database client helpers
+      when: "'dbvr' in (dot_profile_data.packages.deb | default([]))"
+      tags: [packages, app-updates, dbvr]
+      block:
+        - name: Ensure the user executable directory exists
+          ansible.builtin.file:
+            path: "{{ ansible_facts.user_dir }}/.local/bin"
+            state: directory
+            mode: "0755"
+
+        - name: Install the database check command
+          ansible.builtin.copy:
+            src: "{{ dot_repo }}/scripts/db-check"
+            dest: "{{ ansible_facts.user_dir }}/.local/bin/db-check"
+            mode: "0700"
+            backup: true
+
+        - name: Provision verified JDBC libraries for dbvr
+          ansible.builtin.command:
+            argv: "{{ [dot_repo + '/scripts/install-dbvr-jdbc'] + (['--check'] if ansible_check_mode else []) }}"
+          register: dot_dbvr_jdbc
+          changed_when: dot_dbvr_jdbc.stdout == "changed"
+          check_mode: false
+
     - name: Remove retired remote-access packages
       become: true
       ansible.builtin.apt:

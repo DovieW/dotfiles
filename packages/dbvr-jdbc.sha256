@@ -1,0 +1,6 @@
+df977e9291499cd4ceee7d577462c285987dd2ad0216637c0865eb98956a9e6e com.oracle.database.jdbc ojdbc11 23.26.4.0.0
+684a2e3469cdfdf96275ebe0d548b5366d8ec511de1ba36b13920d7afe0b084b com.oracle.database.nls orai18n 23.26.4.0.0
+94631de53c6e129c4dff6d919171e282601a0a201a6c9dd7f7e51e1981991e0d com.oracle.database.xml xmlparserv2 23.26.4.0.0
+10b99807b33cbfca24dcb79a9d9d4754866131113aaf3c56bd1c9dcb1903edfd com.oracle.database.xml xdb6 18.3.0.0
+5c293da98687f28cccad7467539aedbf2e4c2b21a974087f138c7cdbb2b44130 com.ibm.informix jdbc 4.50.13.1
+d30b5aeba3ae9b7c68c8a6103b41918c5f7318972007b9b92033ee861762d87e org.mongodb bson 3.8.0
