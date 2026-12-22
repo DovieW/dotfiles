@@ -211,12 +211,13 @@ token = fields.get("gatewayaccesstoken", "")
 if not (server and gateway and token):
     fail("the RDP file does not contain an F5 target, gateway, and access token")
 
-personal = personal or take_personal_launch()
+config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+personal = personal or take_personal_launch() or (config_home / "dotfiles/reminenow-default").is_file()
 client = "remmina"
 if personal:
     client = os.environ.get("DOT_REMINENOW_CLIENT", str(Path.home() / ".local/bin/reminenow"))
     if not Path(client).is_absolute() or not os.access(client, os.X_OK):
-        fail("Reminenow is unavailable. Open a fresh work download with stock Remmina.")
+        fail("Reminenow is unavailable. Disable the reminenow-default preference and open a fresh download.")
 elif shutil.which("remmina") is None:
     fail(
         "Remmina is not installed; run "

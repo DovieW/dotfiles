@@ -246,6 +246,7 @@
 }
 
 @test "dot-remmina-f5 requests the live primary display geometry and scale" {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
   fake_bin="$BATS_TEST_TMPDIR/desktop-remmina-bin"
   fake_configure="$BATS_TEST_TMPDIR/desktop-configure-remmina"
   captured_profile="$BATS_TEST_TMPDIR/desktop-remmina-profile"
@@ -395,7 +396,38 @@ PYDATA
   [ ! -e "$ticket" ]
 }
 
+@test "persistent work preference routes every portal download to Reminenow until removed" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/dotfiles"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  for client in remmina reminenow; do
+    printf '#!/bin/sh\nbasename "$0"\nrm "$2"\n' >"$BATS_TEST_TMPDIR/$client"
+    chmod +x "$BATS_TEST_TMPDIR/$client"
+  done
+  touch "$XDG_CONFIG_HOME/dotfiles/reminenow-default"
+  for n in 1 2 3; do
+    expected=reminenow
+    if [ "$n" = 3 ]; then
+      rm "$XDG_CONFIG_HOME/dotfiles/reminenow-default"
+      expected=remmina
+    fi
+    download="$BATS_TEST_TMPDIR/work-$n.rdp"
+    printf '%s\n' 'full address:s:pc.example.test' 'gatewayhostname:s:gw.example.test' \
+      "gatewayaccesstoken:s:fixture-$n" >"$download"
+    run "$launcher" "$download"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$expected" ]
+  done
+}
+
 setup_rdp_cleanup() {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
   local fake_bin="$BATS_TEST_TMPDIR/bin"
   export DOT_TEST_DOWNLOADS="$BATS_TEST_TMPDIR/My Downloads"
   export DOT_TEST_TIMER="$BATS_TEST_TMPDIR/timer"
