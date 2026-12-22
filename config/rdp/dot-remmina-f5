@@ -58,11 +58,15 @@ def local_display() -> tuple[str, str, str, str]:
             for output in json.loads(result.stdout).get("outputs", [])
             if output.get("connected") and output.get("enabled")
         ]
-        output = next(
-            (candidate for candidate in outputs if candidate.get("primary")),
-            outputs[0] if len(outputs) == 1 else None,
-        )
-        if output is None:
+        # Plasma 6 exports priority, older KScreen versions exported primary.
+        primary = [candidate for candidate in outputs if candidate.get("primary")]
+        if not primary:
+            primary = [candidate for candidate in outputs if candidate.get("priority") == 1]
+        if len(primary) == 1:
+            output = primary[0]
+        elif len(outputs) == 1:
+            output = outputs[0]
+        else:
             raise ValueError("primary output is ambiguous")
         mode_id = str(output["currentModeId"])
         mode = next(
@@ -159,13 +163,62 @@ if len(sys.argv) == 6 and sys.argv[1] == "--cleanup-download":
     raise SystemExit(0)
 
 
-if len(sys.argv) != 2:
-    fail("usage: dot-remmina-f5 FILE.rdp")
+def take_personal_launch() -> bool:
+    """Only one normal portal launch can claim a short-lived opt-in."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:
+        return False
+    ticket = Path(runtime) / "reminenow-next-f5"
+    try:
+        info = ticket.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            return False
+        ticket.unlink()
+        return 0 <= time.time() - info.st_mtime < 600
+    except OSError:
+        return False
 
-source = Path(sys.argv[1]).expanduser()
+
+personal = len(sys.argv) == 3 and sys.argv[1] == "--reminenow"
+if not personal and len(sys.argv) != 2:
+    fail("usage: dot-remmina-f5 [--reminenow] FILE.rdp")
+
+source = Path(sys.argv[-1]).expanduser()
 if not source.is_file():
     fail(f"cannot read {source}")
-if shutil.which("remmina") is None:
+
+# Keep the first key and non-ASCII values intact in Windows portal files.
+with source.open("rb") as source_file:
+    source_identity = file_identity(os.fstat(source_file.fileno()))
+    raw = source_file.read()
+if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+    encoding = "utf-16"
+elif b"\0" in raw[:16]:
+    encoding = "utf-16-le"
+else:
+    encoding = "utf-8-sig"
+text = raw.decode(encoding, "replace")
+fields: dict[str, str] = {}
+for raw_line in text.splitlines():
+    line = raw_line.rstrip("\r")
+    pieces = line.split(":", 2)
+    if len(pieces) == 3:
+        fields[pieces[0].strip().lower()] = pieces[2].strip()
+
+server = fields.get("full address", "")
+gateway = fields.get("gatewayhostname", "")
+token = fields.get("gatewayaccesstoken", "")
+if not (server and gateway and token):
+    fail("the RDP file does not contain an F5 target, gateway, and access token")
+
+config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+personal = personal or take_personal_launch() or (config_home / "dotfiles/reminenow-default").is_file()
+client = "remmina"
+if personal:
+    client = os.environ.get("DOT_REMINENOW_CLIENT", str(Path.home() / ".local/bin/reminenow"))
+    if not Path(client).is_absolute() or not os.access(client, os.X_OK):
+        fail("Reminenow is unavailable. Disable the reminenow-default preference and open a fresh download.")
+elif shutil.which("remmina") is None:
     fail(
         "Remmina is not installed; run "
         "`dotfiles apply --profile kubuntu-laptop --tags rdp`"
@@ -187,6 +240,7 @@ if not preferences_helper.is_file():
 preferences = subprocess.run(
     [
         str(preferences_helper),
+        *(["--reminenow"] if personal else []),
         "--desktop-scale",
         desktop_scale,
         "--device-scale",
@@ -203,32 +257,14 @@ if preferences.returncode != 0:
         or "could not configure Remmina display scaling"
     )
 
-# F5 downloads can be UTF-8 or UTF-16LE. Removing NULs yields the ASCII field
-# names and values used by these launch files without logging their token.
-with source.open("rb") as source_file:
-    source_identity = file_identity(os.fstat(source_file.fileno()))
-    text = source_file.read().replace(b"\0", b"").decode("utf-8", "replace")
-fields: dict[str, str] = {}
-for raw_line in text.splitlines():
-    line = raw_line.rstrip("\r")
-    pieces = line.split(":", 2)
-    if len(pieces) == 3:
-        fields[pieces[0].strip().lower()] = pieces[2].strip()
-
-server = fields.get("full address", "")
-gateway = fields.get("gatewayhostname", "")
-token = fields.get("gatewayaccesstoken", "")
-if not (server and gateway and token):
-    fail("the RDP file does not contain an F5 target, gateway, and access token")
-
 runtime_base = Path(
     os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())
 )
-runtime_dir = runtime_base / f"dotfiles-remmina-{os.getuid()}"
+if personal and not os.environ.get("XDG_RUNTIME_DIR"):
+    fail("Reminenow requires a desktop runtime directory.")
+runtime_dir = runtime_base / ("reminenow-f5" if personal else f"dotfiles-remmina-{os.getuid()}")
 runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 runtime_dir.chmod(0o700)
-profile = runtime_dir / "f5-current.remmina"
-
 # This restores the useful core of the 2024 files-repository workflow. Request
 # the active profile's physical display canvas and have Windows render it at
 # the managed desktop scale.
@@ -287,33 +323,37 @@ if (
     settings["username"] = "f5-session"
     settings["allow_empty_pass"] = "1"
 
-profile.write_text(
-    "[remmina]\n"
-    + "".join(
-        f"{key}={value.replace(chr(10), '').replace(chr(13), '')}\n"
-        for key, value in settings.items()
-    ),
-    encoding="utf-8",
-)
-profile.chmod(0o600)
+if personal:
+    settings["reminenow_transient"] = "1"
 
-remmina_command = ["remmina", "--connect", str(profile)]
 remmina_environment = os.environ.copy()
+application_id = None
 freerdp_lib = (
     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     / "dotfiles/remmina-freerdp"
 )
-if (freerdp_lib / "libfreerdp-client3.so.3").is_file():
+if not personal and (freerdp_lib / "libfreerdp-client3.so.3").is_file():
     # A local override can supply a FreeRDP build with the WebAuthn channel.
     # Use a separate application ID so the system tray cannot take over the
     # connection with the distro libraries it already loaded.
-    remmina_command.append("--gapplication-app-id=org.remmina.Remmina.F5")
+    application_id = "--gapplication-app-id=org.remmina.Remmina.F5"
     library_path = remmina_environment.get("LD_LIBRARY_PATH")
     remmina_environment["LD_LIBRARY_PATH"] = (
         f"{freerdp_lib}:{library_path}" if library_path else str(freerdp_lib)
     )
 
+# Each download is handed off through its own private file, including when
+# the browser opens two downloads before the first one has been consumed.
+descriptor, profile_name = tempfile.mkstemp(prefix="f5-", suffix=".remmina", dir=runtime_dir)
+profile = Path(profile_name)
 try:
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write("[remmina]\n")
+        for key, value in settings.items():
+            handle.write(f"{key}={value.replace(chr(10), '').replace(chr(13), '')}\n")
+    remmina_command = [client, "--connect", str(profile)]
+    if application_id:
+        remmina_command.append(application_id)
     completed = subprocess.run(
         remmina_command,
         check=False,
@@ -322,7 +362,7 @@ try:
     # An already-running Remmina instance receives the file over its
     # single-instance channel and returns immediately. Give it time to parse
     # the profile before erasing the short-lived gateway token.
-    if completed.returncode == 0:
+    if completed.returncode == 0 and profile.exists():
         time.sleep(2)
 finally:
     profile.unlink(missing_ok=True)

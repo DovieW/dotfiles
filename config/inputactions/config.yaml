@@ -72,4 +72,6 @@ touchpad:
         - one:
             - conditions: $window_class == org.remmina.Remmina
               plasma_shortcut: kwin,Window Minimize
+            - conditions: $window_class == io.github.doview.Reminenow
+              plasma_shortcut: kwin,Window Minimize
             - command: $HOME/.local/bin/dot-show-desktop show

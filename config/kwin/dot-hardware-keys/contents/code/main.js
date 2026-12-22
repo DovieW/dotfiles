@@ -63,8 +63,10 @@ function toggleRemminaOnDesktop(number) {
 
     const active = workspace.activeWindow;
     if (active && active.normalWindow && active.minimizable &&
-        active.resourceClass.toString() === "org.remmina.Remmina" &&
-        active.caption !== "Remmina Remote Desktop Client") {
+        ((active.resourceClass.toString() === "org.remmina.Remmina" &&
+          active.caption !== "Remmina Remote Desktop Client") ||
+         (active.resourceClass.toString() === "io.github.doview.Reminenow" &&
+          active.caption !== "Reminenow"))) {
         minimizedRemmina.set(desktop.id, active.internalId.toString());
         active.minimized = true;
         return;

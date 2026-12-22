@@ -242,10 +242,11 @@
   grep -Fxq "viewmode=4" "$captured_profile"
   grep -Fxq "quality=9" "$captured_profile"
   grep -Fxq "cert_ignore=0" "$captured_profile"
-  [ ! -e "$runtime_dir/dotfiles-remmina-$(id -u)/f5-current.remmina" ]
+  [ -z "$(find "$runtime_dir" -name '*.remmina' -print -quit)" ]
 }
 
 @test "dot-remmina-f5 requests the live primary display geometry and scale" {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
   fake_bin="$BATS_TEST_TMPDIR/desktop-remmina-bin"
   fake_configure="$BATS_TEST_TMPDIR/desktop-configure-remmina"
   captured_profile="$BATS_TEST_TMPDIR/desktop-remmina-profile"
@@ -284,7 +285,149 @@
   [ "$(cat "$captured_configure")" = $'--desktop-scale\n145\n--device-scale\n140' ]
 }
 
+@test "Reminenow uses the priority-one display and keeps personal preferences separate" {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/runtime"
+  export DOT_REMMINA_CONFIGURE="$BATS_TEST_DIRNAME/../config/rdp/configure-remmina"
+  export DOT_KSCREEN_DOCTOR="$BATS_TEST_TMPDIR/kscreen-doctor"
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_TEST_PROFILE="$BATS_TEST_TMPDIR/result"
+  mkdir -p "$XDG_CONFIG_HOME"/{remmina,reminenow,dotfiles/remmina-freerdp} "$XDG_RUNTIME_DIR"
+  touch "$XDG_CONFIG_HOME/dotfiles/remmina-freerdp/libfreerdp-client3.so.3"
+  printf 'untouched\n' >"$XDG_CONFIG_HOME/remmina/remmina.pref"
+  printf '[remmina_pref]\nshortcutkey_minimize=99\n' >"$XDG_CONFIG_HOME/reminenow/remmina.pref"
+  cat >"$DOT_KSCREEN_DOCTOR" <<'KSCREEN'
+#!/bin/sh
+echo '{"outputs":[{"connected":true,"enabled":true,"priority":2},{"connected":true,"enabled":true,"priority":1,"scale":1.5,"currentModeId":"5","modes":[{"id":"5","size":{"width":3840,"height":2160}}]}]}'
+KSCREEN
+  cat >"$DOT_REMINENOW_CLIENT" <<'CLIENT'
+#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = --connect ] || exit 7
+[ "$(stat -c %a "$2")" = 600 ]
+[ -z "${LD_LIBRARY_PATH:-}" ]
+cp "$2" "$DOT_TEST_PROFILE"
+rm "$2"
+CLIENT
+  chmod +x "$DOT_KSCREEN_DOCTOR" "$DOT_REMINENOW_CLIENT"
+  launch="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  download="$BATS_TEST_TMPDIR/Work file.rdp"
+  printf '%s\r\n' 'full address:s:host.example.test' 'gatewayhostname:s:gateway.example.test' \
+    'gatewayaccesstoken:s:test-only' 'gatewaycredentialssource:i:5' 'enablecredsspsupport:i:0' >"$download"
+  run env LD_LIBRARY_PATH= "$launch" --reminenow "$download"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *test-only* ]]
+  for entry in resolution_width=3840 resolution_height=2160 sharewebauthn=1 \
+      reminenow_transient=1 allow_empty_pass=1 cert_ignore=0 ignore-tls-errors=0; do
+    grep -Fxq "$entry" "$DOT_TEST_PROFILE"
+  done
+  grep -Fxq 'rdp_desktopScaleFactor=150' "$XDG_CONFIG_HOME/reminenow/remmina.pref"
+  grep -Fxq 'shortcutkey_minimize=99' "$XDG_CONFIG_HOME/reminenow/remmina.pref"
+  [ "$(cat "$XDG_CONFIG_HOME/remmina/remmina.pref")" = untouched ]
+  [ -z "$(find "$XDG_RUNTIME_DIR" -name '*.remmina' -print -quit)" ]
+  run env DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/missing" "$launch" --reminenow "$download"
+  [ "$status" -ne 0 ]
+  [ -e "$download" ]
+}
+
+@test "work portal preserves the first field and non-ASCII names in Windows downloads" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  download="$BATS_TEST_TMPDIR/Work file.rdp"
+  printf '#!/bin/sh\nexit 9\n' >"$BATS_TEST_TMPDIR/sdl-freerdp"
+  printf '#!/bin/sh\ngrep "^server=" "$2"\nrm "$2"\n' >"$DOT_REMINENOW_CLIENT"
+  chmod +x "$DOT_REMINENOW_CLIENT" "$BATS_TEST_TMPDIR/sdl-freerdp"
+  for encoding in utf-16 utf-16-le utf-8-sig; do
+    for first in token target; do
+      python3 - "$download" "$encoding" "$first" <<'PYDATA'
+from pathlib import Path
+import sys
+fields = ["full address:s:café.example.test", "gatewayhostname:s:gw.example.test", "gatewayaccesstoken:s:fixture"]
+if sys.argv[3] == "token":
+    fields.reverse()
+Path(sys.argv[1]).write_bytes(("\r\n".join(fields) + "\r\n" + "extra:s:x\r\n" * 9000).encode(sys.argv[2]))
+PYDATA
+      touch "$XDG_RUNTIME_DIR/reminenow-next-f5"
+      run "$launcher" "$download"
+      [ "$status" -eq 0 ]
+      [ "$output" = "server=café.example.test" ]
+    done
+  done
+}
+
+@test "one work launch opt-in expires and never changes the normal desktop handler" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR"
+  ticket="$XDG_RUNTIME_DIR/reminenow-next-f5"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  download="$BATS_TEST_TMPDIR/test.rdp"
+  printf '%s\n' 'full address:s:pc.example.test' 'gatewayhostname:s:gw.example.test' \
+    'gatewayaccesstoken:s:fixture' >"$download"
+  for client in remmina reminenow; do
+    printf '#!/bin/sh\nbasename "$0"\nrm "$2"\n' >"$BATS_TEST_TMPDIR/$client"
+    chmod +x "$BATS_TEST_TMPDIR/$client"
+  done
+  touch "$ticket"
+  printf '%s\n' 'gatewayaccesstoken:s:incomplete' >"$BATS_TEST_TMPDIR/invalid.rdp"
+  run "$launcher" "$BATS_TEST_TMPDIR/invalid.rdp"
+  [ "$status" -ne 0 ]
+  [ -f "$ticket" ]
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = reminenow ]
+  [ ! -e "$ticket" ]
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = remmina ]
+  touch -d '11 minutes ago' "$ticket"
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = remmina ]
+  [ ! -e "$ticket" ]
+}
+
+@test "persistent work preference routes every portal download to Reminenow until removed" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/dotfiles"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  for client in remmina reminenow; do
+    printf '#!/bin/sh\nbasename "$0"\nrm "$2"\n' >"$BATS_TEST_TMPDIR/$client"
+    chmod +x "$BATS_TEST_TMPDIR/$client"
+  done
+  touch "$XDG_CONFIG_HOME/dotfiles/reminenow-default"
+  for n in 1 2 3; do
+    expected=reminenow
+    if [ "$n" = 3 ]; then
+      rm "$XDG_CONFIG_HOME/dotfiles/reminenow-default"
+      expected=remmina
+    fi
+    download="$BATS_TEST_TMPDIR/work-$n.rdp"
+    printf '%s\n' 'full address:s:pc.example.test' 'gatewayhostname:s:gw.example.test' \
+      "gatewayaccesstoken:s:fixture-$n" >"$download"
+    run "$launcher" "$download"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$expected" ]
+  done
+}
+
 setup_rdp_cleanup() {
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
   local fake_bin="$BATS_TEST_TMPDIR/bin"
   export DOT_TEST_DOWNLOADS="$BATS_TEST_TMPDIR/My Downloads"
   export DOT_TEST_TIMER="$BATS_TEST_TMPDIR/timer"
@@ -732,5 +875,19 @@ make_imagegen_release() {
 
 @test "Git Bash does nothing in a noninteractive script" {
   run bash --noprofile --norc -c 'source "$1"; ! declare -F cclip' _ "$BATS_TEST_DIRNAME/../config/shell/git-bash.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "interactive Bash keeps the zoxide hook after the custom prompt" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/zoxide" <<'STUB'
+#!/bin/bash
+[[ $* == 'init bash' ]] || exit 1
+echo 'PROMPT_COMMAND="${PROMPT_COMMAND};__zoxide_hook"'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/zoxide"
+  run env HOME="$BATS_TEST_TMPDIR" PATH="$BATS_TEST_TMPDIR/bin:$PATH" DOTFILES_ROOT="$BATS_TEST_DIRNAME/.." \
+    bash --noprofile --rcfile "$BATS_TEST_DIRNAME/../config/shell/bashrc" \
+    -ic '[[ $PROMPT_COMMAND == "__dot_bash_prompt_command;__zoxide_hook" ]]'
   [ "$status" -eq 0 ]
 }

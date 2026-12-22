@@ -28,9 +28,6 @@ __dot_history_sync() {
   history -n
 }
 
-if command -v zoxide >/dev/null 2>&1; then
-  eval "$(zoxide init bash)"
-fi
 if command -v fzf >/dev/null 2>&1 && fzf --bash >/dev/null 2>&1; then
   eval "$(fzf --bash)"
 elif [ -r "$HOME/.fzf.bash" ]; then
@@ -78,3 +75,8 @@ __dot_bash_prompt_command() {
 PROMPT_COMMAND=__dot_bash_prompt_command
 __dot_bash_prompt 0
 [ ! -r "$HOME/.cargo/env" ] || . "$HOME/.cargo/env"
+
+# zoxide appends its directory tracker to PROMPT_COMMAND.
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init bash)"
+fi
