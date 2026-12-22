@@ -309,24 +309,6 @@ class RecoveryIntegrationTests(unittest.TestCase):
             state["epoch"] = self.client.epoch()
             state["live"] = previous
         self.stop_server()
-        markers = self.root / "dot-herdr-pickers"
-        markers.mkdir()
-        self.module["prepare_pickers"](self.client.path.parent, markers)
-        self.assertEqual([p.name for p in markers.iterdir()], [plain])
-        # Exercise the shell function on real Herdr PTYs with a harmless picker.
-        shell = self.root / "startup"
-        shell.write_text(
-            '#!/bin/bash\n'
-            'export SYSTEMD_EXEC_PID=$PPID HOME=$XDG_RUNTIME_DIR\n'
-            'source "$DOTFILES_ROOT/config/shell/common.sh"\n'
-            'crf() { echo "$HERDR_PANE_ID $*" >> "$XDG_RUNTIME_DIR/picks"; }\n'
-            'dot_herdr_startup_picker\ndot_herdr_startup_picker\n'
-            'export PATH="$XDG_RUNTIME_DIR/bin:$PATH"\nexec /bin/sh -i\n')
-        shell.chmod(0o700)
-        config = self.client.path.parent / "config.toml"
-        config.write_text(config.read_text().replace("/bin/sh", str(shell)))
-        self.env.update(DOTFILES_ROOT=str(ROOT), XDG_RUNTIME_DIR=str(self.root),
-                        RUNTIME_DIRECTORY=str(markers))
         self.start_server()
         self.until(lambda: self.client.snapshot())
         epoch = self.client.epoch()
@@ -345,7 +327,8 @@ class RecoveryIntegrationTests(unittest.TestCase):
             self.observer.start()
             self.until(lambda: json.loads(self.store.path.read_text())["epoch"] == epoch)
             self.until(self.arguments.exists)
-            self.assertEqual((self.root / "picks").read_text().splitlines(), [f"{plain} --cwd"])
+            info = self.client.call("pane.process_info", pane_id=plain)["process_info"]
+            self.assertEqual([p["pid"] for p in info["foreground_processes"]], [info["shell_pid"]])
             self.stop_server()
         self.assertIn(wid, json.loads(self.store.path.read_text())["live"])
         self.assertNotIn("pane.send_input", [call.args[0] for call in observer.call.call_args_list])

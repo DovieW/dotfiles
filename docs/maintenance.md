@@ -319,12 +319,9 @@ only layout, labels, paths, and official Codex IDs, without terminal output,
 conversation text, environment variables, or arbitrary launch commands. This
 state remains local and is never committed or copied between computers.
 
-On a server restart, Herdr resumes saved agent sessions, including Codex
-conversations with a saved ID. Before the desktop service starts, it marks
-the focused pane in each restored workspace containing only plain shells.
-The new login shell opens `crf --cwd` once if the saved directory matches.
-Workspaces with agent metadata are left to Herdr, even when the agent
-cannot resume. The observer never sends keystrokes to existing panes.
+Herdr handles server restarts using native agent resume. Codex conversations
+with saved IDs resume automatically. Plain shells stay at the prompt.
+The recovery observer records workspace changes without sending keystrokes.
 
 Run `crf --cwd` manually at a shell prompt to open the picker in the current
 directory. Press Alt-C to toggle between that directory and all folders,

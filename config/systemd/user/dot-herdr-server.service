@@ -9,9 +9,6 @@ Type=exec
 Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/usr/local/bin:/usr/bin:/bin
 ExecCondition=/bin/sh -c 'test -S "$$XDG_RUNTIME_DIR/$$WAYLAND_DISPLAY"'
 ExecCondition=/bin/sh -c '! /home/linuxbrew/.linuxbrew/bin/herdr status server --json | /usr/bin/jq -e ".running == true" >/dev/null'
-RuntimeDirectory=dot-herdr-pickers
-RuntimeDirectoryMode=0700
-ExecStartPre=-%h/.local/bin/dot-herdr-workspace prepare-pickers
 ExecStart=/home/linuxbrew/.linuxbrew/bin/herdr server
 KillMode=mixed
 KillSignal=SIGINT
