@@ -285,7 +285,7 @@
   [ "$(cat "$captured_configure")" = $'--desktop-scale\n145\n--device-scale\n140' ]
 }
 
-@test "Reminenow uses the priority-one display and keeps personal preferences separate" {
+@test "Reminenow prefers an external display and keeps personal preferences separate" {
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/runtime"
   export DOT_REMMINA_CONFIGURE="$BATS_TEST_DIRNAME/../config/rdp/configure-remmina"
@@ -298,7 +298,7 @@
   printf '[remmina_pref]\nshortcutkey_minimize=99\n' >"$XDG_CONFIG_HOME/reminenow/remmina.pref"
   cat >"$DOT_KSCREEN_DOCTOR" <<'KSCREEN'
 #!/bin/sh
-echo '{"outputs":[{"connected":true,"enabled":true,"priority":2},{"connected":true,"enabled":true,"priority":1,"scale":1.5,"currentModeId":"5","modes":[{"id":"5","size":{"width":3840,"height":2160}}]}]}'
+echo '{"outputs":[{"name":"eDP-1","connected":true,"enabled":true,"priority":1,"scale":1.75,"currentModeId":"1","modes":[{"id":"1","size":{"width":2880,"height":1800}}]},{"name":"HDMI-A-2","connected":true,"enabled":true,"priority":2,"scale":1.5,"currentModeId":"5","modes":[{"id":"5","size":{"width":3840,"height":2160}}]}]}'
 KSCREEN
   cat >"$DOT_REMINENOW_CLIENT" <<'CLIENT'
 #!/bin/sh
