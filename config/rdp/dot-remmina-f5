@@ -163,6 +163,22 @@ if len(sys.argv) == 6 and sys.argv[1] == "--cleanup-download":
     raise SystemExit(0)
 
 
+def take_personal_launch() -> bool:
+    """Only one normal portal launch can claim a short-lived opt-in."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:
+        return False
+    ticket = Path(runtime) / "reminenow-next-f5"
+    try:
+        info = ticket.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            return False
+        ticket.unlink()
+        return 0 <= time.time() - info.st_mtime < 600
+    except OSError:
+        return False
+
+
 personal = len(sys.argv) == 3 and sys.argv[1] == "--reminenow"
 if not personal and len(sys.argv) != 2:
     fail("usage: dot-remmina-f5 [--reminenow] FILE.rdp")
@@ -170,6 +186,26 @@ if not personal and len(sys.argv) != 2:
 source = Path(sys.argv[-1]).expanduser()
 if not source.is_file():
     fail(f"cannot read {source}")
+
+# F5 downloads can be UTF-8 or UTF-16LE. Removing NULs yields the ASCII field
+# names and values used by these launch files without logging their token.
+with source.open("rb") as source_file:
+    source_identity = file_identity(os.fstat(source_file.fileno()))
+    text = source_file.read().replace(b"\0", b"").decode("utf-8", "replace")
+fields: dict[str, str] = {}
+for raw_line in text.splitlines():
+    line = raw_line.rstrip("\r")
+    pieces = line.split(":", 2)
+    if len(pieces) == 3:
+        fields[pieces[0].strip().lower()] = pieces[2].strip()
+
+server = fields.get("full address", "")
+gateway = fields.get("gatewayhostname", "")
+token = fields.get("gatewayaccesstoken", "")
+if not (server and gateway and token):
+    fail("the RDP file does not contain an F5 target, gateway, and access token")
+
+personal = personal or take_personal_launch()
 client = "remmina"
 if personal:
     client = os.environ.get("DOT_REMINENOW_CLIENT", str(Path.home() / ".local/bin/reminenow"))
@@ -213,24 +249,6 @@ if preferences.returncode != 0:
         or preferences.stdout.strip()
         or "could not configure Remmina display scaling"
     )
-
-# F5 downloads can be UTF-8 or UTF-16LE. Removing NULs yields the ASCII field
-# names and values used by these launch files without logging their token.
-with source.open("rb") as source_file:
-    source_identity = file_identity(os.fstat(source_file.fileno()))
-    text = source_file.read().replace(b"\0", b"").decode("utf-8", "replace")
-fields: dict[str, str] = {}
-for raw_line in text.splitlines():
-    line = raw_line.rstrip("\r")
-    pieces = line.split(":", 2)
-    if len(pieces) == 3:
-        fields[pieces[0].strip().lower()] = pieces[2].strip()
-
-server = fields.get("full address", "")
-gateway = fields.get("gatewayhostname", "")
-token = fields.get("gatewayaccesstoken", "")
-if not (server and gateway and token):
-    fail("the RDP file does not contain an F5 target, gateway, and access token")
 
 runtime_base = Path(
     os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())

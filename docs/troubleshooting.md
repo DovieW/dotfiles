@@ -141,12 +141,16 @@ and supplies no desktop credentials, the generated profile uses a placeholder
 username and an empty password to suppress Remmina's local credentials prompt.
 The gateway still authenticates the session with the downloaded token.
 
-For an opt-in Reminenow launch, use `reminenow --f5` and select a fresh
+To try Reminenow through browser auto-open, run `reminenow --next-f5`
+before initiating a connection. Only the next F5 download within ten
+minutes uses the personal client. Run `reminenow --cancel-next-f5` to cancel.
+
+For a manual Reminenow launch, use `reminenow --f5` and select a fresh
 portal download, or run `dot-remmina-f5 --reminenow FILE.rdp`. The helper
 writes preferences to `reminenow/remmina.pref` under the user configuration
 directory. Reminenow consumes the generated profile on load. The original
-download cleanup rules still apply. Automatic browser launches continue to
-use stock Remmina. If the personal build is unavailable, open a new download
+download cleanup rules still apply. Automatic browser launches use stock Remmina
+unless you opt in for one download. If the personal build is unavailable, open a new download
 normally. Never send the same one-time file to both clients.
 
 At each launch, the managed Remmina helper queries KScreen for the primary

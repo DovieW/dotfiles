@@ -329,6 +329,40 @@ CLIENT
   [ -e "$download" ]
 }
 
+@test "one work launch opt-in expires and never changes the normal desktop handler" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
+  export DOT_REMMINA_CONFIGURE=/usr/bin/true
+  export DOT_KSCREEN_DOCTOR=/usr/bin/false
+  export DOT_REMINENOW_CLIENT="$BATS_TEST_TMPDIR/reminenow"
+  export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  mkdir -p "$XDG_RUNTIME_DIR"
+  ticket="$XDG_RUNTIME_DIR/reminenow-next-f5"
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  download="$BATS_TEST_TMPDIR/test.rdp"
+  printf '%s\n' 'full address:s:pc.example.test' 'gatewayhostname:s:gw.example.test' \
+    'gatewayaccesstoken:s:fixture' >"$download"
+  for client in remmina reminenow; do
+    printf '#!/bin/sh\nbasename "$0"\nrm "$2"\n' >"$BATS_TEST_TMPDIR/$client"
+    chmod +x "$BATS_TEST_TMPDIR/$client"
+  done
+  touch "$ticket"
+  printf '%s\n' 'gatewayaccesstoken:s:incomplete' >"$BATS_TEST_TMPDIR/invalid.rdp"
+  run "$launcher" "$BATS_TEST_TMPDIR/invalid.rdp"
+  [ "$status" -ne 0 ]
+  [ -f "$ticket" ]
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = reminenow ]
+  [ ! -e "$ticket" ]
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = remmina ]
+  touch -d '11 minutes ago' "$ticket"
+  run "$launcher" "$download"
+  [ "$status" -eq 0 ] && [ "$output" = remmina ]
+  [ ! -e "$ticket" ]
+}
+
 setup_rdp_cleanup() {
   local fake_bin="$BATS_TEST_TMPDIR/bin"
   export DOT_TEST_DOWNLOADS="$BATS_TEST_TMPDIR/My Downloads"
