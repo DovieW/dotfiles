@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Check a local dbvr profile or a named, approved view. No business rows are returned."""
+import argparse
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+DRIVERS = {"oracle": "oracle_thin", "informix": "informix"}
+CHECKS = {"oracle": "SELECT 1 AS check_value FROM dual",
+          "informix": "SELECT FIRST 1 1 AS check_value FROM systables"}
+
+
+def query(engine, view):
+    if not view:
+        return CHECKS[engine]
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,127}\.[a-zA-Z][a-zA-Z0-9_]{0,127}", view):
+        raise ValueError("Use an unquoted schema.view name.")
+    return f"SELECT * FROM {view} WHERE 1=0"
+
+
+def view_names(engine, terms):
+    words = terms.upper().split(",")
+    if len(words) > 8 or any(not re.fullmatch("[A-Z]{3,32}", w) for w in words):
+        raise ValueError("Supply up to eight comma-separated words of 3 to 32 letters.")
+    column = "view_name" if engine == "oracle" else "tabname"
+    filters = " OR ".join(f"UPPER({column}) LIKE '%{word}%'" for word in words)
+    if engine == "oracle":
+        return ("SELECT owner, view_name FROM all_views WHERE owner NOT IN ('SYS','SYSTEM') "
+                f"AND ({filters}) AND ROWNUM <= 50")
+    return ("SELECT FIRST 50 owner, tabname FROM systables WHERE tabtype='V' "
+            f"AND tabid >= 100 AND ({filters})")
+
+
+def binding(engine, profile):
+    source = Path.home()/".local/share/DBeaverData/workspace6/General/.dbeaver/data-sources.json"
+    matches = [c for c in json.loads(source.read_text())["connections"].values()
+               if c["name"] == profile]
+    if len(matches) != 1 or matches[0]["driver"] != DRIVERS[engine]:
+        raise ValueError("Expected one matching dbvr profile in General.")
+    url = matches[0]["configuration"]["url"]
+    if not url:
+        raise ValueError("A JDBC URL is required.")
+    return hashlib.sha256(url.encode()).hexdigest()
+
+
+def keyring(action, profile, data=None):
+    tool = Path("/usr/bin/secret-tool")
+    if not tool.exists():
+        tool = Path.home()/".local/opt/libsecret-tools/usr/bin/secret-tool"
+    args = [str(tool), action]
+    if action == "store":
+        args.append("--label=db-check " + profile)
+    args += ["application", "db-check", "profile", profile]
+    result = subprocess.run(args, input=data, capture_output=True, timeout=60)
+    if result.returncode:
+        raise ValueError("Keyring operation failed. Unlock your keyring or enroll with --save.")
+    return result.stdout
+
+
+def invoke(args):
+    # dbvr reads a picocli argument file from anonymous memory while this parent waits.
+    fd = os.memfd_create("db-check", os.MFD_CLOEXEC)
+    try:
+        os.fchmod(fd, 0o600)
+        for arg in args:
+            if any(c in arg for c in '\r\n\0'):
+                raise ValueError("Single-line values only.")
+            quoted = arg.replace('\\', '\\\\').replace('"', '\\"')
+            os.write(fd, ('"' + quoted + '"\n').encode())
+        os.lseek(fd, 0, 0)
+        return subprocess.run(["dbvr", f"@/proc/{os.getpid()}/fd/{fd}"],
+                              capture_output=True, timeout=90)
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine", choices=DRIVERS)
+    parser.add_argument("--profile", help="General project profile (default ENGINE-prod)")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--save", action="store_true", help="verify login and save to Secret Service")
+    group.add_argument("--saved", action="store_true", help="use the enrolled keyring entry")
+    group.add_argument("--forget", action="store_true", help="remove the keyring entry")
+    lookup = parser.add_mutually_exclusive_group()
+    lookup.add_argument("--views", help="list up to 50 candidate views by comma-separated keywords")
+    lookup.add_argument("--view", help="verify SELECT on approved schema.view with zero rows")
+    args = parser.parse_args()
+    profile = args.profile or args.engine + "-prod"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", profile):
+        parser.error("Invalid profile name")
+    if (args.view is not None or args.views is not None) and (args.save or args.forget or not (args.view or args.views)):
+        parser.error("Use a view lookup separately from --save or --forget")
+    if args.forget:
+        keyring("clear", profile)
+        print("Keyring entry removed.")
+        return
+    sql = view_names(args.engine, args.views) if args.views else query(args.engine, args.view)
+    target = binding(args.engine, profile)
+    if args.saved:
+        entry = json.loads(keyring("lookup", profile))
+        if entry["target"] != target:
+            raise ValueError("Database address changed. Verify the profile before re-enrolling.")
+        user, password = entry["user"], entry["password"]
+    else:
+        if not sys.stdin.isatty() or not sys.stderr.isatty():
+            raise ValueError("Use an interactive terminal or --saved.")
+        user = input(profile + " username: ").strip()
+        password = getpass.getpass("Password (hidden): ")
+    if not user or not password:
+        raise ValueError("Both fields are required.")
+    result = invoke(["sql", "--project=General", "--datasource=" + profile,
+                     "--user=" + user, "--password=" + password,
+                     *(["--limit=50", "--output-format=csv"] if args.views else ["--limit=1"]), sql])
+    output = result.stdout + result.stderr
+    if result.returncode or b"Error evaluating cli" in output or (
+            not (args.view or args.views) and not re.search(rb"\|\s*1\s*\|", output)):
+        code = re.search(rb"ORA-\d{5}|SQLSTATE[: =]+[A-Z0-9]{5}", output)
+        raise ValueError("Check failed. Keyring unchanged." + (" " + code[0].decode() if code else ""))
+    if args.views:
+        import csv
+        rows = csv.reader(result.stdout.decode().splitlines())
+        headers = ("view_name", "tabname")
+        found = False
+        for row in rows:
+            if len(row) != 2:
+                continue
+            owner, name = (v.strip() for v in row)
+            if owner.lower() == "owner" and name.lower() in headers:
+                found = True
+            elif found and all(re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,127}", v) for v in (owner, name)):
+                print(owner + "." + name)
+        if not found:
+            raise ValueError("No view metadata header returned. Check dbvr CSV output.")
+        return
+    print(profile, "SELECT succeeded with no data rows requested." if args.view else "login check passed.")
+    if args.save:
+        keyring("store", profile, json.dumps(dict(target=target, user=user, password=password)).encode())
+        print("Saved in Secret Service.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, subprocess.TimeoutExpired, EOFError, json.JSONDecodeError):
+        sys.exit("Check failed. Verify the dbvr profile, keyring and installed tools.")
+    except ValueError as exc:
+        sys.exit(str(exc))
