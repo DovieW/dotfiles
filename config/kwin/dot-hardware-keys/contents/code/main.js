@@ -120,3 +120,27 @@ workspace.windowAdded.connect(window => {
         }
     }
 });
+
+// Keep Instant Menu off the presentation screen, even when that screen is primary.
+function placeInstantMenu(window) {
+    if (!window || window.transient || window.caption !== "Instant Menu" ||
+        String(window.resourceClass) !== "io.github.doview.instant-wifi-connect") return;
+    const panel = workspace.screens.find(screen => /^(eDP|LVDS|DSI)/i.test(screen.name));
+    if (!panel) return;
+    if (window.output !== panel && window.moveableAcrossScreens) {
+        workspace.sendClientToScreen(window, panel);
+    }
+    const area = workspace.clientArea(KWin.PlacementArea, panel, workspace.currentDesktop);
+    const frame = window.frameGeometry;
+    frame.x = Math.round(area.x + Math.max(0, area.width - frame.width) / 2);
+    frame.y = Math.round(area.y + Math.max(0, area.height - frame.height) / 2);
+    window.frameGeometry = frame;
+}
+
+workspace.windowAdded.connect(placeInstantMenu);
+workspace.windowActivated.connect(window => {
+    // A pinned or minimized menu can be summoned again without creating a window.
+    if (window && window.output && !/^(eDP|LVDS|DSI)/i.test(window.output.name)) {
+        placeInstantMenu(window);
+    }
+});

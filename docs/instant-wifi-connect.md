@@ -3,6 +3,9 @@
 Press **Fn+F8** on the IdeaPad or search for **Instant Menu**. The launcher
 keeps its original desktop ID and command. Desktop Mods owns the menu and
 connection handling. Dotfiles provides the system tools and shortcuts.
+KWin centers Instant Menu on the built-in display whenever it is enabled,
+even if an external screen is primary. With the laptop screen off, normal KDE
+placement applies. Mirrored displays show the same content on both screens.
 
 Use Displays to extend, mirror, choose one screen or move the previously active
 window. Confirm layout changes within 15 seconds. The external pin affects the
