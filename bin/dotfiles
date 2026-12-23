@@ -9145,7 +9145,8 @@ launchers = launchers.replace(
 );
 const panel = new Panel;
 panel.location = "bottom";
-panel.hiding = "autohide";
+// Preserve the session choice when rebuilding a panel.
+panel.hiding = oldPanels.length && oldPanels[0].hiding === "none" ? "none" : "autohide";
 // Keep custom-width and fit-content panels centered on the screen, while the
 // widgets inside every panel start at the left edge.
 panel.alignment = "center";
@@ -9330,16 +9331,8 @@ else {
         return False, "length mode does not match"
     if int(float(height)) != profile["height"]:
         return False, "height does not match"
-    remote_panel_state = STATE_DIR / "remote-panel.json"
-    remote_sessions_active = False
-    if remote_panel_state.is_file():
-        try:
-            remote_sessions_active = bool(
-                load_json(remote_panel_state).get("sessions", {})
-            )
-        except DotError:
-            remote_sessions_active = False
-    expected_hiding = {"autohide", "none"} if remote_sessions_active else {"autohide"}
+    # Instant Menu can switch either profile during the session.
+    expected_hiding = {"autohide", "none"}
     if hiding not in expected_hiding or alignment != "center":
         return False, "placement or hiding does not match"
     if (floating == "true") != bool(profile["floating"]):

@@ -754,6 +754,31 @@
         - "'DEFERRED ' in (dot_direct_apply.stdout | default(''))"
       tags: [config, shell, herdr]
 
+    - name: Set the taskbar default at each Plasma login
+      when: dot_profile_data.features.kde | default(false)
+      tags: [config, kde, taskbar]
+      vars:
+        panel_tool: "{{ ansible_facts.env.HOME }}/.local/lib/desktop-mods/current/platforms/linux/scripts/remote-panel"
+        panel_mode: "{{ 'show' if dot_profile_data.name == 'kubuntu-desktop' else 'autohide' }}"
+      block:
+        - name: Create the autostart directory
+          ansible.builtin.file:
+            path: "{{ ansible_facts.env.HOME }}/.config/autostart"
+            state: directory
+            mode: "0700"
+
+        - name: Start the desktop with a visible taskbar and laptops with auto-hide
+          ansible.builtin.copy:
+            dest: "{{ ansible_facts.env.HOME }}/.config/autostart/mods-taskbar.desktop"
+            mode: "0644"
+            content: |
+              [Desktop Entry]
+              Type=Application
+              Name=Taskbar visibility
+              OnlyShowIn=KDE;
+              TryExec={{ panel_tool }}
+              Exec="{{ panel_tool }}" {{ panel_mode }}
+
     - name: Configure native application window frames
       ansible.builtin.command:
         argv:
