@@ -13880,8 +13880,9 @@ def dispatch() -> int:
             if update_dotfiles_before_run():
                 os.execv(sys.executable, [sys.executable, str(ROOT / "bin/dotfiles"), *sys.argv[1:]])
         args = build_parser().parse_args()
-        if args.command != "logs":
-            start_log(args.command or "palette")
+        command = getattr(args, "command", None) or "palette"
+        if command != "logs":
+            start_log(command)
         if hasattr(args, "func"):
             args.func(args)
         else:
