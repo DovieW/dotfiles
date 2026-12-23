@@ -4201,6 +4201,9 @@ else:
         self.assertIn('"$frame_tool" --ensure', chrome_wrapper)
         self.assertIn("--password-store=kwallet6", chrome_wrapper)
         self.assertIn("--password-store=kwallet6", default_chrome_wrapper)
+        self.assertIn("scripts/configure-native-frames", default_chrome_wrapper)
+        self.assertLess(default_chrome_wrapper.index('"$frame_tool" --ensure'),
+                        default_chrome_wrapper.index("exec /usr/bin/google-chrome-stable"))
         self.assertIn('Path.home() / ".local/bin/google-chrome"', cli)
         self.assertIn("/proc/self/oom_score_adj", chrome_wrapper)
         self.assertIn("printf '500\\n'", chrome_wrapper)

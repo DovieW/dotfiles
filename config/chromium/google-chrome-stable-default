@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+resolved_launcher="$(readlink -f -- "${BASH_SOURCE[0]}")"
+repo_root="$(cd -- "$(dirname -- "$resolved_launcher")/../.." && pwd)"
+frame_tool="$repo_root/scripts/configure-native-frames"
+if [[ -x "$frame_tool" ]]; then
+  # Chrome can rewrite Preferences from its in-memory state on shutdown. Heal
+  # every known profile immediately before the next browser session starts.
+  "$frame_tool" --ensure >/dev/null 2>&1 || true
+fi
+
 # Browser state is recoverable; long-running agent work is not. A process may
 # make itself easier (but not harder) for the kernel OOM killer to select.
 if [[ -w /proc/self/oom_score_adj ]]; then
