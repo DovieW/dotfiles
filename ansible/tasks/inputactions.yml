@@ -49,6 +49,22 @@
   changed_when: false
   when: dot_inputactions_build.changed
 
+- name: Locate the Qt plugin directory
+  ansible.builtin.command:
+    argv: [qtpaths6, --plugin-dir]
+  register: dot_qt_plugins
+  changed_when: false
+  check_mode: false
+
+- name: Make the KWin effect plugin directory accessible to desktop sessions
+  become: true
+  ansible.builtin.file:
+    path: "{{ dot_qt_plugins.stdout }}/kwin/effects/plugins"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Install rebuilt InputActions control tool and KWin plugin  # noqa no-handler
   become: true
   ansible.builtin.command:
