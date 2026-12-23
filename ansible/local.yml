@@ -2,6 +2,10 @@
 - name: Apply the selected dotfiles profile
   hosts: local
   gather_facts: true
+  # First-boot unattended upgrades can hold dpkg for several minutes.
+  module_defaults:
+    ansible.builtin.apt:
+      lock_timeout: 1800
   vars:
     dot_repo: "{{ playbook_dir | dirname }}"
     dot_device_manifest: {}
