@@ -3,4 +3,5 @@ Description=Select and edit a rectangular screenshot
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/flameshot gui
+# Remain usable with an older installation during a rolling Desktop Mods update.
+ExecStart=/bin/sh -c 'if test -x "%h/.local/lib/desktop-mods/current/mods-kde-capture"; then exec "%h/.local/lib/desktop-mods/current/mods" screenshot capture --edit; else exec /usr/bin/flameshot gui; fi'
