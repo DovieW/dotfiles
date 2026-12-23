@@ -1,0 +1,8 @@
+[Unit]
+Description=Desktop Mods capture-active-window request %i
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+Environment=QT_QPA_PLATFORM=wayland
+ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-active-window

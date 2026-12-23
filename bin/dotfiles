@@ -2310,7 +2310,8 @@ def screenshot_installation_errors() -> list[str]:
     release = home / ".local/lib/desktop-mods/current"
     errors = []
     for name in ("dot-flameshot-full-clipboard", "dot-flameshot-region-clipboard",
-                 "dot-active-window-clipboard", "dot-flameshot-region-editor"):
+                 "dot-active-window-clipboard", "dot-flameshot-region-editor",
+                 "dot-active-window-clipboard@", "dot-flameshot-full-clipboard@"):
         unit = f"{name}.service"
         installed = home / ".config/systemd/user" / unit
         source = ROOT / "config/systemd/user" / unit
@@ -3088,8 +3089,12 @@ def apply_direct(
             / ".config/systemd/user/dot-flameshot-region-clipboard.service",
             ROOT / "config/systemd/user/dot-flameshot-full-clipboard.service": Path.home()
             / ".config/systemd/user/dot-flameshot-full-clipboard.service",
+            ROOT / "config/systemd/user/dot-flameshot-full-clipboard@.service": Path.home()
+            / ".config/systemd/user/dot-flameshot-full-clipboard@.service",
             ROOT / "config/systemd/user/dot-active-window-clipboard.service": Path.home()
             / ".config/systemd/user/dot-active-window-clipboard.service",
+            ROOT / "config/systemd/user/dot-active-window-clipboard@.service": Path.home()
+            / ".config/systemd/user/dot-active-window-clipboard@.service",
             ROOT / "config/systemd/user/dot-flameshot-region-editor.service": Path.home()
             / ".config/systemd/user/dot-flameshot-region-editor.service",
             ROOT / "config/systemd/user/dot-screenshots-probe.service": Path.home()

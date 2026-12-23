@@ -4677,6 +4677,16 @@ else:
         self.assertIn('"dot-luna-ocr-region.service"', script)
         self.assertIn('"dot-luna-assist-region.service"', script)
         self.assertIn('"Alt+Print"', script)
+        self.assertIn('capture("dot-active-window-clipboard")', script)
+        direct = (ROOT / "config/systemd/user/dot-active-window-clipboard@.service").read_text()
+        self.assertIn("ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-active-window\n", direct)
+        self.assertNotIn("systemd-run", direct)
+        self.assertIn('capture("dot-flameshot-full-clipboard")', script)
+        direct = (ROOT / "config/systemd/user/dot-flameshot-full-clipboard@.service").read_text()
+        self.assertIn("ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-full-screen\n", direct)
+        self.assertNotIn("systemd-run", direct)
+        self.assertIn('"StartUnit"', script)
+        self.assertIn('unit + "@" + now + ".service"', script)
         for unit, action in (
             (region_service, "capture-flameshot region"),
             (full_service, "capture-full-screen"),

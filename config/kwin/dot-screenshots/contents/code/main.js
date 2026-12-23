@@ -1,3 +1,20 @@
+// A separate service per press lets the last successful clipboard owner
+// survive a failed capture. Avoid starting a second systemd-run launcher.
+let lastCapture = 0;
+function capture(unit) {
+    const now = Date.now();
+    if (now >= lastCapture && now - lastCapture < 100) return;
+    lastCapture = now;
+    callDBus(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "StartUnit",
+        unit + "@" + now + ".service",
+        "fail"
+    );
+}
+
 function restartUnit(unit) {
     callDBus(
         "org.freedesktop.systemd1",
@@ -20,14 +37,14 @@ registerShortcut(
     "dot-flameshot-full-clipboard",
     "Copy Full Screen Screenshot",
     "Print",
-    function () { restartUnit("dot-flameshot-full-clipboard.service"); }
+    function () { capture("dot-flameshot-full-clipboard"); }
 );
 
 registerShortcut(
     "dot-active-window-clipboard",
     "Copy Active Window Screenshot",
     "Alt+Print",
-    function () { restartUnit("dot-active-window-clipboard.service"); }
+    function () { capture("dot-active-window-clipboard"); }
 );
 
 registerShortcut(
