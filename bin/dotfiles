@@ -1960,14 +1960,6 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
     )
     window_screen_up = ("kwin", "Window One Screen Up", "KWin", "Move Window One Screen Up")
     window_screen_down = ("kwin", "Window One Screen Down", "KWin", "Move Window One Screen Down")
-    # Fresh Plasma sessions can register the dotted desktop ID, while
-    # upgraded sessions retain the legacy underscored component name.
-    system_monitor = (
-        system_monitor_component(),
-        "_launch",
-        "System Monitor",
-        "System Monitor",
-    )
     stock_dolphin = (
         "org.kde.dolphin.desktop",
         "_launch",
@@ -2094,8 +2086,6 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
         # Assign this after releasing Meta+Tab from window cycling.
         # Meta+W remains available as a secondary binding.
         overview: [285212673, 268435543],
-        # Windows-style Task Manager / Resource Monitor shortcut.
-        system_monitor: [117440512],
         # KWin scripts register after the static shortcut file is loaded. Move
         # their bindings from the stock actions into the live script actions.
         stock_dolphin: [0],
@@ -2141,6 +2131,11 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
             shortcut_reference, image_path_paste,
         }
         desired = {action: keys for action, keys in desired.items() if action in clipboard_actions}
+    else:
+        # Only full desktop setup needs to resolve Plasma's live System
+        # Monitor ID. Clipboard setup can run before that app is registered.
+        system_monitor = (system_monitor_component(), "_launch", "System Monitor", "System Monitor")
+        desired[system_monitor] = [117440512]
     activate_kglobal_shortcuts(desired)
 
 

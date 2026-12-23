@@ -206,7 +206,11 @@ class FileManagerTests(unittest.TestCase):
         module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         sync = module["sync_managed_kglobal_shortcuts"]
         activate = mock.Mock()
-        with mock.patch.dict(sync.__globals__, {"activate_kglobal_shortcuts": activate, "command_exists": lambda _: True}):
+        with mock.patch.dict(sync.__globals__, {
+            "activate_kglobal_shortcuts": activate,
+            "command_exists": lambda _: True,
+            "run": mock.Mock(side_effect=AssertionError("Clipboard setup must not query unrelated KDE apps")),
+        }):
             sync(clipboard_only=True)
         actions = {action[1] for action in activate.call_args.args[0]}
         self.assertIn("dot-copyq-history-meta", actions)
