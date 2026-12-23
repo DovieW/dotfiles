@@ -10820,6 +10820,40 @@ def cmd_palette() -> None:
             palette_advanced_menu(profile)
 
 
+def codex_daemon_aligned(cli: Path, status: dict[str, Any]) -> bool:
+    version = status.get("managedCodexVersion")
+    reported = status.get("managedCodexPath")
+    if not version or not reported or status.get("appServerVersion") != version:
+        return False
+    if status.get("cliVersion", version) != version:
+        return False
+    try:
+        daemon = Path(reported)
+        if daemon.samefile(cli):
+            return True
+        # Codex can install a second copy for the native daemon.
+        packaged = cli.parents[2] / "app-server-daemon/current/bin/codex"
+        if not daemon.samefile(packaged):
+            return False
+        with daemon.open("rb") as left, cli.open("rb") as right:
+            return hashlib.file_digest(left, "sha256").digest() == hashlib.file_digest(
+                right, "sha256"
+            ).digest()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def krunner_shortcuts_ok(shortcuts: str) -> bool:
+    # Plasma omits the entry when both bindings come from the stock desktop file.
+    if "_launch=Alt+Space\\tAlt+F2" in shortcuts:
+        return True
+    try:
+        keys = kglobal_shortcut(("org.kde.krunner.desktop", "_launch", "KRunner", "KRunner"))
+    except (DotError, OSError):
+        return False
+    return {0x08000020, 0x09000031}.issubset(keys)  # Alt+Space and Alt+F2
+
+
 def doctor_check(label: str, ok: bool, detail: str) -> bool:
     print(f"[{'OK' if ok else 'FAIL'}] {label}: {detail}")
     return ok
@@ -10932,29 +10966,15 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     if deb_packages and command_exists("dpkg-query") and command_exists("dpkg-deb"):
         stale_deb = []
         for package in deb_packages:
-            installed = run(
-                ["dpkg-query", "-W", "-f=${Version}", package],
-                check=False,
-                capture=True,
-            )
-            latest_asset = run(
-                [str(ROOT / "scripts/fetch-external-deb"), package],
-                check=False,
-                capture=True,
-            )
-            if installed.returncode or latest_asset.returncode:
-                stale_deb.append(package)
+            try:
+                result = check_external_deb_update(package)
+            except (DotError, OSError, subprocess.TimeoutExpired):
+                stale_deb.append(f"{package} (could not verify)")
                 continue
-            latest = run(
-                ["dpkg-deb", "--field", latest_asset.stdout.strip(), "Version"],
-                check=False,
-                capture=True,
+            stale_deb.extend(
+                f"{item.name} ({item.installed} -> {item.available})"
+                for item in result.updates
             )
-            if latest.returncode or installed.stdout.strip() != latest.stdout.strip():
-                stale_deb.append(
-                    f"{package} ({installed.stdout.strip() or 'missing'} -> "
-                    f"{latest.stdout.strip() or 'unknown'})"
-                )
         failures += not doctor_check(
             "External Debian packages",
             not stale_deb,
@@ -12348,7 +12368,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         shortcuts_path = Path.home() / ".config/kglobalshortcutsrc"
         shortcuts = shortcuts_path.read_text(encoding="utf-8") if shortcuts_path.exists() else ""
         shortcuts_ok = (
-            "_launch=Alt+Space\\tAlt+F2" in shortcuts
+            krunner_shortcuts_ok(shortcuts)
             and "activate application launcher=Meta\\tAlt+F1" in shortcuts
             and "dot-panel-desktop=Meta+D" in shortcuts
             and "Overview=Meta+Tab\\tMeta+W" in shortcuts
@@ -13342,17 +13362,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             except json.JSONDecodeError:
                 pass
         running = daemon_status.get("status") == "running"
-        versions_aligned = (
-            daemon_status.get("appServerVersion")
-            == daemon_status.get("managedCodexVersion")
-        )
-        reported_path = daemon_status.get("managedCodexPath", "")
-        path_aligned = False
-        if reported_path:
-            try:
-                path_aligned = Path(reported_path).resolve() == managed_codex.resolve()
-            except OSError:
-                pass
+        daemon_aligned = codex_daemon_aligned(managed_codex, daemon_status)
         desktop_server_running = run(
             [
                 "pgrep",
@@ -13365,7 +13375,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             capture=True,
         ).returncode == 0
         remote_owner_healthy = (
-            (running and path_aligned and versions_aligned)
+            (running and daemon_aligned)
             if remote_mode == "headless"
             else not running or desktop_server_running
         )
