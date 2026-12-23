@@ -4741,28 +4741,7 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
         )
 
 
-def cmd_finalize(args: argparse.Namespace) -> None:
-    profile = load_profile(args.profile)
-    device = ensure_device(getattr(args, "device", None))
-    if args.finalize_action == "prepare":
-        handoff = write_finalization_handoff(profile["name"], device)
-        print(f"Finalization handoff written to {handoff}")
-        print(f"Inventory written to {FINALIZATION_INVENTORY}")
-        return
-    manifest = load_device_manifest(device, required=args.finalize_action == "apply")
-    if args.finalize_action == "status":
-        if manifest:
-            print(f"Finalized device: {device}; profile: {manifest['profile']}")
-            print(f"Approved deferred tags: {', '.join(manifest['approved_tags']) or 'none'}")
-        else:
-            print(f"Unfinalized device: {device}")
-            print(f"Run: dotfiles finalize prepare --profile {profile['name']}")
-        print(f"Handoff: {FINALIZATION_HANDOFF}")
-        return
-    if manifest["profile"] != profile["name"]:
-        raise DotError(
-            f"Device manifest profile {manifest['profile']} does not match {profile['name']}"
-        )
+def apply_finalization_policy(profile: dict[str, Any], manifest: dict[str, Any]) -> None:
     if profile.get("features", {}).get("tailscale"):
         ssh_ready = all(
             run(["systemctl", "is-active", "--quiet", service], check=False).returncode == 0
@@ -4779,7 +4758,10 @@ def cmd_finalize(args: argparse.Namespace) -> None:
             )
         except json.JSONDecodeError:
             tailscale_running = False
-        sshd = run(["sudo", "sshd", "-T"], check=False, capture=True)
+        if _CODEX_ADMIN_PASSWORD is None:
+            sshd = run(["sudo", "sshd", "-T"], check=False, capture=True)
+        else:
+            sshd = codex_admin_command(["sshd", "-T"])
         secure_ssh = sshd.returncode == 0 and all(
             setting in sshd.stdout.splitlines()
             for setting in (
@@ -4806,6 +4788,37 @@ def cmd_finalize(args: argparse.Namespace) -> None:
                 force_kde=True,
             )
         )
+
+
+def cmd_finalize(args: argparse.Namespace) -> None:
+    profile = load_profile(args.profile)
+    device = ensure_device(getattr(args, "device", None))
+    if args.finalize_action == "prepare":
+        handoff = write_finalization_handoff(profile["name"], device)
+        print(f"Finalization handoff written to {handoff}")
+        print(f"Inventory written to {FINALIZATION_INVENTORY}")
+        return
+    manifest = load_device_manifest(device, required=args.finalize_action == "apply")
+    if args.finalize_action == "status":
+        if manifest:
+            print(f"Finalized device: {device}; profile: {manifest['profile']}")
+            print(f"Approved deferred tags: {', '.join(manifest['approved_tags']) or 'none'}")
+        else:
+            print(f"Unfinalized device: {device}")
+            print(f"Run: dotfiles finalize prepare --profile {profile['name']}")
+        print(f"Handoff: {FINALIZATION_HANDOFF}")
+        return
+    if manifest["profile"] != profile["name"]:
+        raise DotError(
+            f"Device manifest profile {manifest['profile']} does not match {profile['name']}"
+        )
+    # The initial sshd check and Ansible run under different terminals.
+    # Share the existing single-run admin scope, never a sudo ticket from the caller.
+    needs_admin = profile.get("features", {}).get("tailscale") and bool(manifest["approved_tags"])
+    with codex_update_admin(bool(needs_admin) and run(
+        ["sudo", "-n", "-k", "true"], check=False, capture=True
+    ).returncode != 0):
+        apply_finalization_policy(profile, manifest)
     completion = {
         "schema_version": 1,
         "device_id": device,
@@ -6553,16 +6566,16 @@ def restart_codex_remote_control(log_path: Path | None = None) -> None:
     raise DotError("Remote Control restart did not become ready on the installed CLI version.")
 
 
-def codex_admin_command(arguments: list[str]) -> None:
+def codex_admin_command(arguments: list[str]) -> subprocess.CompletedProcess[str]:
     if _CODEX_ADMIN_PASSWORD is None:
-        run(["sudo", "-n", *arguments])
-        return
+        return run(["sudo", "-n", *arguments])
     result = subprocess.run(
         ["sudo", "-S", "-p", "", *arguments],
         input=_CODEX_ADMIN_PASSWORD + "\n", text=True, capture_output=True,
     )
     if result.returncode:
         raise DotError("Administrator operation failed: " + (result.stderr or "sudo rejected the request").strip())
+    return result
 
 
 @contextmanager
