@@ -4674,11 +4674,22 @@ else:
         self.assertIn('"dot-luna-ocr-region.service"', script)
         self.assertIn('"dot-luna-assist-region.service"', script)
         self.assertIn('"Alt+Print"', script)
-        self.assertIn("ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-flameshot region", region_service)
-        self.assertIn("ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-full-screen", full_service)
+        for unit, action in (
+            (region_service, "capture-flameshot region"),
+            (full_service, "capture-full-screen"),
+            (window_service, "capture-active-window"),
+        ):
+            # KWin restarts this launcher. The previous clipboard owner must
+            # survive a failed capture or Escape, including on the same key.
+            start, = (line for line in unit.splitlines() if line.startswith("ExecStart="))
+            self.assertTrue(start.startswith("ExecStart=/usr/bin/systemd-run --user --quiet --collect --service-type=exec "))
+            self.assertTrue(start.endswith("-- %h/.local/lib/desktop-mods/current/mods _linux " + action))
+            self.assertNotIn("--unit=", start)
+            self.assertNotIn("--wait", start)
+            self.assertIn("StartLimitIntervalSec=1s", unit)
         self.assertIn('ROOT / "scripts/capture-full-screen"', cli)
         self.assertIn('ROOT / "scripts/capture-flameshot"', cli)
-        self.assertIn("ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-active-window", window_service)
+        self.assertIn("--setenv=QT_QPA_PLATFORM=wayland", window_service)
         self.assertIn("screenshot capture --edit", editor_service)
         self.assertIn("exec /usr/bin/flameshot gui", editor_service)
         self.assertNotIn("--pin", editor_service)

@@ -1,7 +1,8 @@
 [Unit]
 Description=Copy the active window immediately
+StartLimitIntervalSec=1s
 
 [Service]
 Type=exec
-Environment=QT_QPA_PLATFORM=wayland
-ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-active-window
+# Keep the last clipboard owner alive until the next capture succeeds.
+ExecStart=/usr/bin/systemd-run --user --quiet --collect --service-type=exec --setenv=QT_QPA_PLATFORM=wayland -- %h/.local/lib/desktop-mods/current/mods _linux capture-active-window

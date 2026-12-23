@@ -1,6 +1,8 @@
 [Unit]
 Description=Select a rectangle and copy it immediately
+StartLimitIntervalSec=1s
 
 [Service]
 Type=exec
-ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-flameshot region
+# Keep the last clipboard owner alive until the next capture succeeds.
+ExecStart=/usr/bin/systemd-run --user --quiet --collect --service-type=exec -- %h/.local/lib/desktop-mods/current/mods _linux capture-flameshot region

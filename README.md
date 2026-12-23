@@ -347,8 +347,11 @@ items you want to organize yourself.
 Choose the Print Screen target in **Instant Menu → Displays**. Alt+Print
 and Meta+Print copy the active window. Meta+Shift+S copies a selected region.
 Meta+Ctrl+Shift+S opens the editor. The KWin shortcut names stay stable
-across upgrades. Each invokes a restartable user unit so a second capture
-can replace the current clipboard owner.
+across upgrades. Each copy shortcut launches an independent capture with
+`systemd-run --user`. The old image remains pasteable if you press Escape
+or a capture fails. A successful copy replaces it and releases the previous
+clipboard owner. The launchers allow quick repeats without hitting the
+usual five starts in ten seconds.
 
 In **Desktop Mods → Screenshot Tools → Screenshot feedback**, opt in to the
 fast KWin helper and choose optional completion cues. None, sound off and

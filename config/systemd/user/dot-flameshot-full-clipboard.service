@@ -1,7 +1,8 @@
 [Unit]
 Description=Copy a full-screen screenshot immediately
+StartLimitIntervalSec=1s
 
 [Service]
 Type=exec
-TimeoutStopSec=6s
-ExecStart=%h/.local/lib/desktop-mods/current/mods _linux capture-full-screen
+# Keep the last clipboard owner alive until the next capture succeeds.
+ExecStart=/usr/bin/systemd-run --user --quiet --collect --service-type=exec -- %h/.local/lib/desktop-mods/current/mods _linux capture-full-screen
