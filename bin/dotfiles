@@ -5714,12 +5714,21 @@ def merged_repositories(private_manifest: dict[str, Any]) -> list[dict[str, Any]
     merged: list[dict[str, Any]] = []
     by_name: dict[str, dict[str, Any]] = {}
     by_path: dict[str, dict[str, Any]] = {}
+    # Older private manifests predate the move to ordinary repo checkouts.
+    # Keep checking the remote and reject all other path conflicts below.
+    legacy_paths = {
+        "obsidian-main": "~/repos/Obsidian/Main",
+        "obsidian-personal": "~/repos/Obsidian/Personal",
+    }
     for entry in [
         *repository_entries(official, str(OFFICIAL_REPOSITORIES_FILE)),
         *repository_entries(private_manifest, BW_BOOTSTRAP_ITEM),
     ]:
         prior = by_name.get(entry["name"]) or by_path.get(entry["path"])
         if prior:
+            if (entry["path"] == legacy_paths.get(entry["name"])
+                    and prior["path"] == f"~/repos/{entry['name']}"):
+                entry = {**entry, "path": prior["path"]}
             # Official profile ownership wins over a legacy private duplicate.
             comparable = ("name", "url", "path")
             if any(prior.get(key) != entry.get(key) for key in comparable):

@@ -749,6 +749,20 @@ class DotCliTests(unittest.TestCase):
                 self.assertEqual(profiles, supported)
             self.assertTrue(entry["url"].startswith("git@github.com:DovieW/"))
 
+    def test_legacy_obsidian_paths_use_official_checkouts(self):
+        module = runpy.run_path(str(DOT))
+        merge = module["merged_repositories"]
+        official = merge({})
+        for vault in ("Main", "Personal"):
+            name = f"obsidian-{vault.lower()}"
+            repo = next(entry for entry in official if entry["name"] == name)
+            legacy = {**repo, "path": f"~/repos/Obsidian/{vault}", "profiles": []}
+            self.assertEqual(merge({"repositories": [legacy]}), official)
+            for mismatch in ({"url": "git@github.com:DovieW/other.git"},
+                             {"path": "~/repos/other"}):
+                with self.assertRaisesRegex(module["DotError"], "manifest conflict"):
+                    merge({"repositories": [{**legacy, **mismatch}]})
+
     def test_repository_manifest_merge_and_https_bootstrap_url(self):
         module = runpy.run_path(str(DOT))
         official = json.loads((ROOT / "repositories/official.yml").read_text())
