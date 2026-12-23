@@ -344,10 +344,17 @@ shows single-line previews, and supports Vi navigation. Clipboard is the
 automatic history tab. Snippets, Prompts, and Notes are created once for
 items you want to organize yourself.
 
-`Print Screen` copies the KDE screenshot portal's full-desktop PNG directly.
-`Alt+Print Screen` copies the active window through Spectacle.
-`Meta+Shift+S` uses Flameshot's region picker. Each capture keeps a `wl-copy`
-process alive so clipboard consumers can read the PNG after the capture app exits.
+Choose the Print Screen target in **Instant Menu → Displays**. Alt+Print
+and Meta+Print copy the active window. Meta+Shift+S copies a selected region.
+Meta+Ctrl+Shift+S opens the editor. The KWin shortcut names stay stable
+across upgrades. Each invokes a restartable user unit so a second capture
+can replace the current clipboard owner.
+
+In **Desktop Mods → Screenshot Tools → Screenshot feedback**, opt in to the
+fast KWin helper and choose optional completion cues. None, sound off and
+notifications off are the defaults. Grant only the installed native capture
+executable. Turning fast capture off restores the portal, Spectacle and
+Flameshot paths. Keep screen capture and clipboard behavior in Desktop Mods.
 
 `Meta+.` opens [jockel09/emoji-picker](https://github.com/jockel09/emoji-picker),
 a small on-demand Plasma/Wayland picker. It searches emoji, favorites, recents,
