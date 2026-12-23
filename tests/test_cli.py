@@ -4474,6 +4474,8 @@ else:
         self.assertIn("python3-pyqt6", profile["packages"]["apt"])
         self.assertIn("python3-gi-cairo", profile["packages"]["apt"])
         self.assertIn("ydotool", profile["packages"]["apt"])
+        self.assertLess(copyq_tasks.index("name: [acl, ydotool]"),
+                        copyq_tasks.index("name: ydotool.service"))
         self.assertIn("wl-clipboard", profile["packages"]["apt"])
         self.assertIn("['Clipboard', 'Snippets', 'Prompts', 'Notes']", copyq)
         self.assertIn("maxitems: 1100", copyq)
