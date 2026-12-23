@@ -105,12 +105,13 @@ def manifest():
                 *up.CURL,
                 "--max-time",
                 "15",
-                "https://blob.superlogical.com/api/releases/rex/preview",
+                "https://blob.superlogical.com/api/releases/rex/stable",
             ]
         )
     )
-    check(m["product"] == "rex" and m["channel"] == "preview", "unexpected Rex channel")
-    key(m["version"])
+    check(m["product"] == "rex" and m["channel"] == "stable", "unexpected Rex channel")
+    check(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", m["version"]), "unexpected Rex version")
+    check(re.fullmatch(r"[0-9a-f]{40}", m["commit"]), "unexpected Rex commit")
     return m
 
 
@@ -122,14 +123,16 @@ def release(name, refresh=False):
             and cache.is_file()
             and 0 <= time.time() - cache.stat().st_mtime < 900
         ):
-            return json.loads(cache.read_bytes())
+            cached = json.loads(cache.read_bytes())
+            if name != "rex" or cached.get("channel") == "stable":
+                return cached
         if name == "rex":
             m = manifest()
             info = dict(
                 latest=m["version"],
                 date=m["createdAt"][:10],
                 url="https://www.superlogical.com/rex/changelog",
-                channel="preview",
+                channel="stable",
             )
         elif name == "rex-desktop":
             return dict(
@@ -380,17 +383,14 @@ def digest(path):
     return h.hexdigest()
 
 
-def rex_files(version, directory):
-    m = manifest()
+def rex_files(version, directory, metadata=None):
+    m = metadata or manifest()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    check(m["version"] == version and arch, "Rex release changed or unsupported CPU")
+    filename = f"rex-linux-{arch}.tar.gz"
+    a = next(x for x in m["artifacts"] if x["filename"] == filename)
     check(
-        m["version"] == version and platform.machine() == "x86_64",
-        "Rex target changed or unsupported architecture",
-    )
-    a = next(x for x in m["artifacts"] if x["filename"] == "rex-linux-amd64.tar.gz")
-    check(
-        a["downloadUrl"].startswith(
-            "https://blob.superlogical.com/download/rex/preview/"
-        ),
+        a["downloadUrl"] == f"https://blob.superlogical.com/download/rex/stable/{m['commit']}/{filename}",
         "unexpected artifact URL",
     )
     archive = directory / "rex.tgz"

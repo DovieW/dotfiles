@@ -11,7 +11,11 @@ esac
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../config/playwright" && pwd)"
 export PATH="$HOME/.vite-plus/bin:$PATH"
 node_bin="$(node -p 'process.execPath')"
-version="$("$node_bin" -p 'require(process.argv[1]).dependencies["@playwright/cli"]' "$source_dir/package.json")"
+version="$("$node_bin" "$(dirname "$node_bin")/npm" view @playwright/cli@latest version --prefer-online)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "Expected a stable @playwright/cli release." >&2
+  exit 1
+}
 package_root="$HOME/.local/share/dotfiles/playwright-cli"
 release="$package_root/$version"
 cli="$release/node_modules/.bin/playwright-cli"
@@ -22,7 +26,8 @@ export NO_UPDATE_NOTIFIER=1
 
 installed() {
   [[ -x "$cli" && -f "$release/node_modules/@playwright/cli/skills/playwright-cli/SKILL.md" ]] &&
-    cmp -s "$source_dir/package-lock.json" "$release/package-lock.json"
+    [[ -s "$release/package-lock.json" ]] &&
+    [[ "$("$node_bin" -p 'require(process.argv[1]).version' "$release/node_modules/@playwright/cli/package.json")" == "$version" ]]
 }
 
 browsers_installed() {
@@ -55,7 +60,8 @@ if [[ "$mode" == --ensure ]]; then
     fi
     stage="$(mktemp -d "$package_root/.install.XXXXXXXX")"
     trap 'find "$stage" -depth -delete' EXIT
-    cp -- "$source_dir/package.json" "$source_dir/package-lock.json" "$stage/"
+    printf '{"private":true,"dependencies":{"@playwright/cli":"%s"}}\n' "$version" >"$stage/package.json"
+    "$node_bin" "$(dirname "$node_bin")/npm" install --prefix "$stage" --package-lock-only --ignore-scripts --engine-strict --no-audit --no-fund
     "$node_bin" "$(dirname "$node_bin")/npm" ci --prefix "$stage" --ignore-scripts --engine-strict --no-audit --no-fund
     "$stage/node_modules/.bin/playwright-cli" --version
     mv -T -- "$stage" "$release"

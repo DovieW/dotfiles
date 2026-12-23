@@ -7,8 +7,8 @@ mode="${1:---ensure}"
   exit 2
 }
 
-version=1.4.9
-digest=7902cd60a4f29817eebe2668a15c9a1952ac690e8f7b07bfe7620fedd4e28217
+metadata="$("$(dirname -- "$0")/stable-asset" rustdesk)"
+read -r version digest <<<"$metadata"
 asset="rustdesk-$version-x86_64.AppImage"
 url="https://github.com/rustdesk/rustdesk/releases/download/$version/$asset"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"

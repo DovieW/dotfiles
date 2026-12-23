@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Resolve official GitHub release assets without accepting unverified downloads."""
+import json
+import re
+import sys
+import urllib.request
+
+SOURCES = {
+    "rustdesk": ("rustdesk/rustdesk", "rustdesk-{}-x86_64.AppImage"),
+    "uosc": ("tomasklaen/uosc", "uosc.zip"),
+}
+
+
+def resolve(name, data):
+    repo, pattern = SOURCES[name]
+    tag = data["tag_name"]
+    if data["draft"] or data["prerelease"] or not re.fullmatch(r"\d+\.\d+\.\d+", tag):
+        raise ValueError(f"Unexpected stable release for {name}")
+    asset = pattern.format(tag)
+    url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
+    matches = [a for a in data["assets"] if a["name"] == asset and a["browser_download_url"] == url]
+    if len(matches) != 1 or not re.fullmatch(r"sha256:[0-9a-f]{64}", matches[0].get("digest") or ""):
+        raise ValueError(f"Missing verified release metadata for {asset}")
+    return tag, matches[0]["digest"][7:]
+
+
+if __name__ == "__main__":
+    tool = sys.argv[1]
+    source = SOURCES[tool][0]
+    with urllib.request.urlopen(f"https://api.github.com/repos/{source}/releases/latest", timeout=30) as response:
+        print(*resolve(tool, json.load(response)))

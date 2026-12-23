@@ -2398,9 +2398,10 @@ def configure_dolphin_default() -> int:
 
 
 def configure_mpv(*, check: bool) -> int:
-    """Install the pinned uosc release and set mpv as the video handler."""
-    version = "5.13.0"
-    digest = "4be9da3289285300fa374496c3f1bfd7bb20ac08e890d25bd5a06b28eebe4882"
+    """Install the latest stable uosc release and set mpv as the video handler."""
+    version, digest = run(
+        [str(ROOT / "scripts/stable-asset"), "uosc"], capture=True
+    ).stdout.split()
     desktop = Path("/usr/share/applications/mpv.desktop")
     if not desktop.is_file():
         raise DotError("Install the mpv package before configuring video playback.")

@@ -2369,7 +2369,7 @@ else:
         self.assertTrue(kubuntu["features"]["rustdesk_client"])
         self.assertIn("tasks/rustdesk-client.yml", local)
         self.assertIn("install-rustdesk-client", task)
-        self.assertIn("version=1.4.9", installer)
+        self.assertIn('stable-asset" rustdesk', installer)
         self.assertIn('asset="rustdesk-$version-x86_64.AppImage"', installer)
         self.assertIn("sha256sum --check --status", installer)
         self.assertIn("--appimage-extract", installer)

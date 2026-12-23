@@ -7,12 +7,17 @@ case "$mode" in
   *) echo "Usage: install-chrome-devtools [--check|--ensure]" >&2; exit 2 ;;
 esac
 
-version=1.14.0
+export PATH="$HOME/.vite-plus/bin:$PATH"
+node_bin="$(node -p 'process.execPath')"
+version="$("$node_bin" "$(dirname "$node_bin")/npm" view chrome-devtools-mcp@latest version --prefer-online)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "Expected a stable chrome-devtools-mcp release." >&2
+  exit 1
+}
 package_root="$HOME/.local/share/dotfiles/chrome-devtools"
 prefix="$package_root/$version"
 binary="$prefix/bin/chrome-devtools"
 launcher="$HOME/.local/bin/chrome-devtools"
-export PATH="$HOME/.vite-plus/bin:$PATH"
 
 target=""
 if [[ -L "$launcher" ]]; then
@@ -25,7 +30,6 @@ fi
 
 if [[ "$mode" == --ensure && ! -x "$binary" ]]; then
   # Use npm from the selected Node runtime to avoid Vite+'s global shims.
-  node_bin="$(node -p 'process.execPath')"
   "$node_bin" "$(dirname "$node_bin")/npm" install --global --prefix "$prefix" \
     --engine-strict "chrome-devtools-mcp@$version"
   echo "CHANGED Installed Chrome DevTools CLI $version."

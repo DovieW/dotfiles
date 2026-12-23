@@ -204,8 +204,8 @@ Open Rex and start or resume chats manually.
 Both Kubuntu profiles and personal WSL install the Rex CLI and local server binary in
 `~/.local/bin`. Run `dotfiles apply --profile kubuntu-desktop --tags rex` or substitute
 `kubuntu-laptop` to provision just Rex. Check with `rex version` and `rex ls --json`.
-The first install uses a checksum-pinned stable archive. Subsequent runs preserve
-existing versions and sessions. Remote host registrations stay local.
+Setup checks the stable channel and verifies the archive checksum. Upgrades
+back up the previous binary and leave newer versions and running sessions alone. Remote host registrations stay local.
 
 ### Printing and scanning
 

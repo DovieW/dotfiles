@@ -214,7 +214,7 @@ def attach(profile, session, env):
     attach_env = {key: value for key, value in env.items()
                   if not key.startswith(("PLAYWRIGHT_MCP_", "PWTEST_"))
                   and key not in {"DEBUG", "NODE_DEBUG", "NODE_OPTIONS", "PWDEBUG", "PLAYWRIGHT_DEBUG"}}
-    # The pinned CLI layers a global Playwright config underneath --config.
+    # The CLI layers a global Playwright config underneath --config.
     # Give this invocation its dedicated config root and verified Chrome data directory.
     attach_env.update(PWTEST_CLI_GLOBAL_CONFIG=str(config.parent),
                       PLAYWRIGHT_MCP_USER_DATA_DIR=str(CHROME_DATA),

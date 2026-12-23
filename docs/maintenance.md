@@ -501,8 +501,8 @@ dotfiles apply --profile kubuntu-laptop --tags packages
 
 ## Browser automation
 
-Both Kubuntu profiles install Microsoft's Playwright CLI with a locked npm
-package, its matching Chromium build for headless tests, and the official skill
+Both Kubuntu profiles install Microsoft's Playwright CLI from npm’s stable channel with a local lock per
+release, its matching Chromium build for headless tests, and the official skill
 with its references. The Chrome Toolkit skill routes routine browser work to
 Playwright and deep Chrome diagnostics to Chrome DevTools CLI. Chrome Toolkit
 is the Automatic browser skill in AI Customization. It references both upstream
