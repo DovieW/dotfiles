@@ -9,7 +9,7 @@ state_file="$state_root/inputactions-build.json"
 pending_file="$cache_root/pending-build.json"
 
 usage() {
-  echo "Usage: build-inputactions --prepare|--record|--check|--build-dir" >&2
+  echo "Usage: build-inputactions --prepare|--record|--check|--build-dir|--session" >&2
   exit 2
 }
 
@@ -185,6 +185,21 @@ build_dir() {
 
 [[ $# -eq 1 ]] || usage
 case "$1" in
+  --session)
+    live="$(qdbus6 org.kde.KWin /KWin supportInformation | awk '/^KWin version: / {print $3}')"
+    installed="$(kwin_wayland --version | awk '/^kwin / {print $2}')"
+    for version in "$live" "$installed"; do
+      [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || {
+        echo "Cannot identify KWin version." >&2
+        exit 1
+      }
+    done
+    if [[ "$live" == "$installed" ]]; then
+      echo current
+    else
+      echo "InputActions activation pending. Running KWin $live, installed $installed. Sign out and back in, then run inputactions config issues."
+    fi
+    ;;
   --prepare) prepare ;;
   --record) record ;;
   --check) check ;;

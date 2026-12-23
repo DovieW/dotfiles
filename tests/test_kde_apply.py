@@ -16,6 +16,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class KdeApplyTests(unittest.TestCase):
+    def test_gesture_session_version_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, line in (("qdbus6", "KWin version: $LIVE"), ("kwin_wayland", "kwin 6.6.7")):
+                script = Path(directory) / name
+                script.write_text(f'#!/bin/sh\necho "{line}"\n')
+                script.chmod(0o700)
+            for version, expected, status in (("6.6.7", "current", 0), ("6.6.6", "pending", 0), ("", "", 1)):
+                result = subprocess.run(
+                    [ROOT / "scripts/build-inputactions", "--session"],
+                    env=dict(os.environ, PATH=directory + ":" + os.environ["PATH"], LIVE=version),
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, status)
+                self.assertIn(expected, result.stdout)
+
     def test_live_system_monitor_component(self):
         resolve = runpy.run_path(str(ROOT / "bin/dotfiles"))["system_monitor_component"]
         legacy = "org_kde_plasma-systemmonitor_desktop"

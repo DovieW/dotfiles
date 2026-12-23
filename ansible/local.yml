@@ -888,6 +888,24 @@
       changed_when: true
       tags: [config, kde, gestures]
 
+    - name: Compare running KWin with the installed plugin target
+      ansible.builtin.command:
+        argv: ["{{ dot_repo }}/scripts/build-inputactions", --session]
+      register: dot_kwin_session
+      changed_when: false
+      when:
+        - dot_profile_data.features.inputactions | default(false)
+        - not ansible_check_mode
+      tags: [config, kde, gestures]
+
+    - name: Report InputActions activation pending a fresh Plasma session
+      ansible.builtin.debug:
+        msg: "{{ dot_kwin_session.stdout }}"
+      when:
+        - dot_kwin_session.stdout is defined
+        - dot_kwin_session.stdout != 'current'
+      tags: [config, kde, gestures]
+
     - name: Load the InputActions KWin effect
       ansible.builtin.command:
         argv:
@@ -901,6 +919,7 @@
       when:
         - dot_profile_data.features.inputactions | default(false)
         - not ansible_check_mode
+        - dot_kwin_session.stdout == 'current'
       tags: [config, kde, gestures]
 
     - name: Validate the active InputActions configuration
@@ -910,6 +929,7 @@
       when:
         - dot_profile_data.features.inputactions | default(false)
         - not ansible_check_mode
+        - dot_kwin_session.stdout == 'current'
       tags: [config, kde, gestures]
 
     - name: Install or update tmux plugin manager
