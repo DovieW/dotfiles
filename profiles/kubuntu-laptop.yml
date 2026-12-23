@@ -70,6 +70,8 @@
       "ghostty",
       "gir1.2-pango-1.0",
       "gir1.2-secret-1",
+      "gvfs-backends",
+      "gvfs-fuse",
       "imagemagick",
       "ipp-usb",
       "kde-config-gtk-style",

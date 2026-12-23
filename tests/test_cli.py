@@ -4375,6 +4375,13 @@ else:
         self.assertIn("Remove retired AnyDesk repository configuration", playbook)
         self.assertIn("- anydesk", playbook)
 
+    def test_kubuntu_profiles_mount_smb_for_native_desktop_apps(self):
+        load = runpy.run_path(str(DOT))["load_profile"]
+        for name in ("kubuntu-desktop", "kubuntu-laptop"):
+            packages = load(name)["packages"]["apt"]
+            self.assertIn("gvfs-backends", packages)
+            self.assertIn("gvfs-fuse", packages)
+
     def test_kubuntu_desktop_inherits_workstation_policy_without_laptop_hardware(self):
         module = runpy.run_path(str(DOT))
         profile = module["load_profile"]("kubuntu-desktop")
