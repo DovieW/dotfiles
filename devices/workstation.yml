@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "device_id": "workstation",
+  "profile": "kubuntu-desktop",
+  "finalized": true,
+  "approved_tags": ["krdp", "meshcentral"],
+  "notes": [
+    "MSI MS-7E59 desktop with AMD Granite Ridge integrated graphics using the in-kernel amdgpu driver.",
+    "Use wired networking, key-only OpenSSH and private Plasma remote desktop. Install MeshCentral prerequisites only. Enrollment is separate.",
+    "Keep the hardware console available during maintenance. Verify remote recovery after firmware changes before relying on unattended restarts."
+  ]
+}
