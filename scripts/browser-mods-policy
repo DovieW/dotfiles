@@ -134,7 +134,13 @@ def main():
     if not elevated:
         return subprocess.call(["sudo", "--", "/usr/bin/python3", "-I", str(Path(__file__).resolve()), *sys.argv[1:]])
 
-    POLICIES.mkdir(mode=0o755, parents=True, exist_ok=True)
+    # A private setup shell may use umask 077. Chrome needs to traverse
+    # newly created directories. The policy itself remains root:group 0640.
+    previous = os.umask(0o022)
+    try:
+        POLICIES.mkdir(mode=0o755, parents=True, exist_ok=True)
+    finally:
+        os.umask(previous)
     fd, name = tempfile.mkstemp(prefix=".browser-mods-", dir=POLICIES)
     temp = Path(name)
     try:
