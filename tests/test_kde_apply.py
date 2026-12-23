@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class KdeApplyTests(unittest.TestCase):
+    def test_live_system_monitor_component(self):
+        resolve = runpy.run_path(str(ROOT / "bin/dotfiles"))["system_monitor_component"]
+        legacy = "org_kde_plasma-systemmonitor_desktop"
+        desktop = "org.kde.plasma-systemmonitor.desktop"
+        for response, expected in ((desktop, desktop), (legacy, legacy), ("", legacy)):
+            runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, response + "\n"))
+            with mock.patch.dict(resolve.__globals__, {"run": runner, "command_exists": lambda _: True}):
+                self.assertEqual(resolve(), expected)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

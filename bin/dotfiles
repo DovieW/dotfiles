@@ -1909,6 +1909,23 @@ def activate_kglobal_shortcuts(
         raise
 
 
+def system_monitor_component() -> str:
+    legacy = "org_kde_plasma-systemmonitor_desktop"
+    desktop = "org.kde.plasma-systemmonitor.desktop"
+    if not command_exists("qdbus6"):
+        return legacy
+    result = run(
+        [
+            "qdbus6", "org.kde.kglobalaccel",
+            "/component/org_kde_plasma_systemmonitor_desktop",
+            "org.kde.kglobalaccel.Component.uniqueName",
+        ],
+        check=False,
+        capture=True,
+    )
+    return desktop if not result.returncode and result.stdout.strip() == desktop else legacy
+
+
 def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
     """Apply shortcuts that KWin otherwise keeps cached until the next login."""
     if not command_exists("gdbus"):
@@ -1943,13 +1960,10 @@ def sync_managed_kglobal_shortcuts(*, clipboard_only: bool = False) -> None:
     )
     window_screen_up = ("kwin", "Window One Screen Up", "KWin", "Move Window One Screen Up")
     window_screen_down = ("kwin", "Window One Screen Down", "KWin", "Move Window One Screen Down")
+    # Fresh Plasma sessions can register the dotted desktop ID, while
+    # upgraded sessions retain the legacy underscored component name.
     system_monitor = (
-        # Plasma registers this desktop launcher under KGlobalAccel's unique
-        # component name, which replaces dots with underscores but preserves
-        # the hyphen in `plasma-systemmonitor`.  Using the desktop-file ID
-        # writes kglobalshortcutsrc but always reads back `[0]`, turning a
-        # successful update into a five-second false-negative.
-        "org_kde_plasma-systemmonitor_desktop",
+        system_monitor_component(),
         "_launch",
         "System Monitor",
         "System Monitor",
