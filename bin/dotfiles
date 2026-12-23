@@ -210,6 +210,74 @@ def kde_source(relative: str) -> Path:
     return KDE_SOURCE_OVERRIDES.get(relative, ROOT / "config/kde" / relative)
 
 
+RUN_LOG: Path | None = None
+
+
+def command_logs() -> list[Path]:
+    return sorted((STATE_DIR / "logs").glob("run-*.log"), reverse=True)
+
+
+def start_log(command: str) -> None:
+    global RUN_LOG
+    directory = STATE_DIR / "logs"
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if directory.is_symlink() or directory.stat().st_uid != os.getuid():
+            return
+        directory.chmod(0o700)
+        fd, name = tempfile.mkstemp(prefix=f"run-{time.time_ns()}-", suffix=".log", dir=directory)
+        os.close(fd)
+        RUN_LOG = Path(name)
+        log_event(f"start {command}")
+        for old in command_logs()[30:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        # Diagnostics must never prevent setup or recovery.
+        pass
+
+
+def log_event(message: str) -> None:
+    if RUN_LOG is None:
+        return
+    try:
+        fd = os.open(RUN_LOG, os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "ab") as stream:
+            stamp = dt.datetime.now(dt.timezone.utc).isoformat()
+            entry = f"{stamp} {message}\n".encode()
+            if os.fstat(fd).st_size + len(entry) <= 1024 * 1024:
+                stream.write(entry)
+    except OSError:
+        pass
+
+
+def log_failure(exc: BaseException) -> None:
+    frame = exc.__traceback__
+    origin = ""
+    while frame:
+        code = frame.tb_frame.f_code
+        if code.co_filename == __file__:
+            origin = f" bin/dotfiles:{frame.tb_lineno} {code.co_name}"
+        frame = frame.tb_next
+    log_event(f"error {type(exc).__name__}{origin}")
+
+
+def cmd_logs(args: argparse.Namespace) -> None:
+    for path in command_logs():
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text()
+        except OSError:
+            continue
+        if args.failed and " finish failed " not in text:
+            continue
+        if args.list:
+            print(path, text.splitlines()[0] if text else "")
+        else:
+            print(text, end="")
+            return
+
+
 def run(
     args: list[str],
     *,
@@ -584,6 +652,7 @@ platform: {infer_platform()}
 repository: {ROOT}
 commit: {capture_inventory_command(['git', 'rev-parse', 'HEAD'])}
 failed_phase: {phase}
+command_log: {RUN_LOG or "unavailable"}
 error_type: {type(error).__name__}
 error: {error}
 bootstrap_state: {json.dumps(state, sort_keys=True)}
@@ -4395,6 +4464,8 @@ def _cmd_apply(args: argparse.Namespace) -> None:
         command.append("--check")
     command.extend(become_arguments)
     apply_env = os.environ.copy()
+    if RUN_LOG:
+        apply_env["DOTFILES_TASK_LOG"] = str(RUN_LOG)
     apply_env["ANSIBLE_CONFIG"] = str(ROOT / "ansible/ansible.cfg")
     apply_env["ANSIBLE_BECOME_PLUGINS"] = str(ROOT / "ansible/become_plugins")
     if kde_apply_selected:
@@ -4480,6 +4551,7 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
         if name in state["completed"]:
             print(f"Bootstrap phase already complete: {name}")
             return
+        log_event(f"phase {name}")
         print(f"Bootstrap phase: {name}")
         try:
             action()
@@ -13384,6 +13456,10 @@ def link_provisioner() -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dotfiles")
     sub = parser.add_subparsers(dest="command")
+    logs = sub.add_parser("logs", help="show private command diagnostics")
+    logs.add_argument("--failed", action="store_true", help="select failed runs")
+    logs.add_argument("--list", action="store_true", help="list recent log paths")
+    logs.set_defaults(func=cmd_logs)
     profiles = sub.add_parser("profiles", help="list provisioning profiles")
     profiles.add_argument("--json", action="store_true")
     profiles.set_defaults(func=cmd_profiles)
@@ -13777,7 +13853,7 @@ def update_dotfiles_before_run() -> bool:
         return False
 
 
-def main() -> int:
+def dispatch() -> int:
     try:
         local_commands = {
             "ai": "ai-customization",
@@ -13789,11 +13865,14 @@ def main() -> int:
         }
         if len(sys.argv) > 1 and sys.argv[1] in local_commands:
             script = str(ROOT / "scripts" / local_commands[sys.argv[1]])
-            os.execv(script, [script, *sys.argv[2:]])
+            start_log(sys.argv[1])
+            status = subprocess.call([script, *sys.argv[2:]])
+            return status if status >= 0 else 128 - status
         # Propagate this marker to nested Ansible/direct invocations and the
         # refreshed process, so one user command checks the repository once.
         if (
-            os.environ.get("DOTFILES_TESTING") != "1"
+            sys.argv[1:2] != ["logs"]
+            and os.environ.get("DOTFILES_TESTING") != "1"
             and os.environ.get("DOTFILES_STARTUP_CHECKED") != str(ROOT)
             and not {"--help", "-h"}.intersection(sys.argv[1:])
         ):
@@ -13801,6 +13880,8 @@ def main() -> int:
             if update_dotfiles_before_run():
                 os.execv(sys.executable, [sys.executable, str(ROOT / "bin/dotfiles"), *sys.argv[1:]])
         args = build_parser().parse_args()
+        if args.command != "logs":
+            start_log(args.command or "palette")
         if hasattr(args, "func"):
             args.func(args)
         else:
@@ -13810,15 +13891,37 @@ def main() -> int:
         print("\nCancelled.")
         return 130
     except DotError as exc:
+        log_failure(exc)
         print(f"dotfiles: {exc}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as exc:
+        log_failure(exc)
+        log_event(f"external command failed rc={exc.returncode}")
         command = exc.cmd if isinstance(exc.cmd, list) else [str(exc.cmd)]
         program = Path(str(command[0])).name if command else "external command"
         print(f"dotfiles: {program} failed with exit code {exc.returncode}", file=sys.stderr)
         if exc.stderr:
             print(exc.stderr.strip(), file=sys.stderr)
         return exc.returncode or 1
+
+
+def main() -> int:
+    started = time.monotonic()
+    code = 1
+    try:
+        code = dispatch()
+        return code
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+        raise
+    except Exception as exc:
+        log_failure(exc)
+        raise
+    finally:
+        outcome = "failed" if code else "ok"
+        log_event(f"finish {outcome} rc={code} elapsed={time.monotonic() - started:.2f}s")
+        if code and RUN_LOG:
+            print(f"Command log: {RUN_LOG}", file=sys.stderr)
 
 
 if __name__ == "__main__":

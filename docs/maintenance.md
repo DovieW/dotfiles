@@ -1001,3 +1001,19 @@ Use [Desktop Mods](desktop-mods.md) to install or repair the user application.
 Inspect with `mods ai status --json` and review with `mods ai preview`.
 Maintain custom skills and managed instructions in the personal configuration
 repository. Never put local credentials or device grants in this checkout.
+
+### Command diagnostics
+
+After a terminal closes, use `dotfiles logs` to read the most recent command
+and `dotfiles logs --failed` to find a recent failure. Use `--list` for paths.
+The CLI writes private, timestamped event logs under
+`$XDG_STATE_HOME/dotfiles/logs` (default `~/.local/state/dotfiles/logs`).
+A bootstrap support report previously captured only the failing phase and exit
+code. Terminal scrollback disappears, and recording entire sessions can expose
+vault values and disrupt interactive prompts. Python and an Ansible callback
+provide structured events without another service, skill, or dependency.
+Logs include command, phase, task source, timing and failure category. They
+exclude arguments, prompt answers, raw console output and task results.
+Keep the latest 30 runs, with a 1 MiB limit per run. A missing finish event
+can indicate an active or interrupted command. Revisit the categories when
+a new failure cannot be diagnosed from its task location and reason.
