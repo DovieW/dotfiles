@@ -4758,6 +4758,7 @@ else:
         )
         self.assertIn("Install or upgrade managed Bun CLI packages", playbook)
         self.assertIn("argv: [bun, install, --global", playbook)
+        self.assertIn('PATH: "{{ ansible_facts.env.HOME }}/.vite-plus/bin:{{ ansible_facts.env.PATH }}"', playbook)
         self.assertIn('BUN_INSTALL: "{{ ansible_facts.env.HOME }}/.bun"', playbook)
         self.assertIn('packages.get("bun", [])', cli)
         self.assertIn('["bun", "pm", "ls", "--global"]', cli)

@@ -632,7 +632,7 @@
         'shell integration generated' in dot_vite_plus_install.stdout
       check_mode: false
       when: dot_profile_data.features.vite_plus | default(false)
-      tags: [packages, config, shell]
+      tags: [packages, config, shell, bun, app-updates]
 
     - name: Ensure Chrome DevTools CLI
       ansible.builtin.command:
@@ -668,6 +668,7 @@
       ansible.builtin.command:
         argv: [bun, install, --global, "{{ item }}@latest"]
       environment:
+        PATH: "{{ ansible_facts.env.HOME }}/.vite-plus/bin:{{ ansible_facts.env.PATH }}"
         BUN_INSTALL: "{{ ansible_facts.env.HOME }}/.bun"
       changed_when: true
       loop: "{{ dot_profile_data.packages.bun | default([]) }}"
