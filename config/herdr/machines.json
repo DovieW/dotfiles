@@ -1,7 +1,7 @@
 [
   {
     "label": "Desktop",
-    "target": "dovie@dovie-desktop-linux",
+    "target": "dovie@workstation",
     "session": "default"
   }
 ]

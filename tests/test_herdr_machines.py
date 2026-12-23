@@ -14,14 +14,14 @@ class HerdrMachinesTests(unittest.TestCase):
     def setUp(self):
         self.reconcile = runpy.run_path(str(ROOT / "scripts/configure-herdr-machines"))["reconcile"]
         self.source = ROOT / "config/herdr/machines.json"
-        self.existing = {"id": "existing", "label": "Desktop", "target": "dovie-desktop-linux",
+        self.existing = {"id": "existing", "label": "Desktop", "target": "workstation",
                          "session": "default", "enabled": True}
 
     def run_reconcile(self, saved, results=(), check=False, source=None):
         responses = [subprocess.CompletedProcess([], 0, json.dumps(saved), ""), *results]
         calls = mock.Mock(side_effect=responses)
         output = io.StringIO()
-        with mock.patch.dict(self.reconcile.__globals__, {"command": calls}), contextlib.redirect_stdout(output):
+        with mock.patch.dict(self.reconcile.__globals__, {"command": calls, "magic_suffix": lambda: "example.ts.net"}), contextlib.redirect_stdout(output):
             status = self.reconcile(source or self.source, check)
         return status, calls.call_args_list, output.getvalue()
 
@@ -31,13 +31,18 @@ class HerdrMachinesTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(len(calls), 1)
 
+    def test_full_machine_name_matches(self):
+        status, calls, _ = self.run_reconcile([{**self.existing, "target": "dovie@workstation.example.ts.net"}])
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 1)
+
     def test_missing_machine_registers_after_noninteractive_ssh(self):
         ok = subprocess.CompletedProcess([], 0, "", "")
         status, calls, output = self.run_reconcile([], [ok, ok])
         self.assertEqual(status, 0)
         self.assertIn("BatchMode=yes", calls[1].args[0])
         self.assertIn("StrictHostKeyChecking=yes", calls[1].args[0])
-        self.assertEqual(calls[2].args[0], ["herdr", "machine", "add", "dovie@dovie-desktop-linux",
+        self.assertEqual(calls[2].args[0], ["herdr", "machine", "add", "dovie@workstation.example.ts.net",
                                           "--label", "Desktop", "--remote-session", "default"])
         self.assertIn("CHANGED", output)
 
@@ -78,7 +83,7 @@ class HerdrMachinesTests(unittest.TestCase):
     def test_profiles_select_only_the_other_machine(self):
         module = runpy.run_path(str(ROOT / "bin/dotfiles"))
         for profile, filename, label, target in (
-            ("kubuntu-laptop", "machines.json", "Desktop", "dovie@dovie-desktop-linux"),
+            ("kubuntu-laptop", "machines.json", "Desktop", "dovie@workstation"),
             ("kubuntu-desktop", "machines-laptop.json", "Laptop", "dovie@dovie-ideapad-linux"),
         ):
             with self.subTest(profile=profile):
@@ -93,7 +98,7 @@ class HerdrMachinesTests(unittest.TestCase):
         ok = subprocess.CompletedProcess([], 0, "", "")
         status, calls, _ = self.run_reconcile([], [ok, ok], source=source)
         self.assertEqual(status, 0)
-        self.assertEqual(calls[2].args[0], ["herdr", "machine", "add", "dovie@dovie-ideapad-linux",
+        self.assertEqual(calls[2].args[0], ["herdr", "machine", "add", "dovie@dovie-ideapad-linux.example.ts.net",
                                           "--label", "Laptop", "--remote-session", "default"])
         laptop = {**self.existing, "label": "Laptop", "target": "dovie@dovie-ideapad-linux"}
         for check in (False, True):
