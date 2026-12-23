@@ -226,7 +226,7 @@ new_app="$work_dir/squashfs-root"
 }
 version="${release#v}"
 QT_QPA_PLATFORM=offscreen APPDIR="$new_app" "$new_app/AppRun" --version 2>&1 |
-  grep -Fq "CopyQ Clipboard Manager $version" || {
+  grep -F "CopyQ Clipboard Manager $version" >/dev/null || {
     echo "CopyQ: extracted runtime failed version validation." >&2
     exit 1
   }

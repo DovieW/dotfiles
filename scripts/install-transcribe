@@ -58,7 +58,7 @@ check_install() {
   [[ -x "$CURRENT" ]] && installed="$(sha256sum "$CURRENT" | cut -d' ' -f1)"
   [[ -x "$BIN_HOME/transcribe" ]] && launcher="$(sha256sum "$BIN_HOME/transcribe" | cut -d' ' -f1)"
   if [[ "$installed" == "$EXPECTED_SHA256" && "$launcher" == "$EXPECTED_SHA256" ]] \
-    && "$CURRENT" version | grep -qx "transcribe $VERSION"; then
+    && "$CURRENT" version | grep -x "transcribe $VERSION" >/dev/null; then
     printf 'transcribe %s public release is current\n' "$VERSION"
     return 0
   fi

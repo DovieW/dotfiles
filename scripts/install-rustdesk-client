@@ -24,7 +24,7 @@ launcher_source="$(cd -- "$(dirname -- "$0")/.." && pwd)/config/rustdesk/rustdes
 
 client_only() {
   ! dpkg-query -W -f='${db:Status-Status}' rustdesk 2>/dev/null |
-    grep -Fxq installed || return 1
+    grep -Fx installed >/dev/null || return 1
   ! systemctl is-enabled --quiet rustdesk.service 2>/dev/null || return 1
   ! systemctl is-active --quiet rustdesk.service 2>/dev/null || return 1
   ! systemctl --user is-enabled --quiet rustdesk.service 2>/dev/null || return 1
