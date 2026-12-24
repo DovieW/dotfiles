@@ -131,6 +131,14 @@ initial build needs SSH access to the private Reminenow repository. Check
 Reapply preserves local builds and active sessions. Reopen after disconnecting
 if the audit reports stale code.
 
+Automatic OK on the familiar Work logon notice requires a private visual
+reference for the display scale. To opt in, keep a trusted copy of the matching
+`~/.config/reminenow/logon.notice` at `~/.config/dotfiles/reminenow-logon.notice`
+(26,624 bytes, mode 600). Keep both files out of Git. Running
+`scripts/install-reminenow --ensure` restores a missing reference and leaves
+existing ones alone. A new Work connection reads it at startup. Remove both
+files to disable automatic acknowledgment.
+
 Both `application/x-rdp` and `application/x-remmina` should resolve to
 `io.github.doview.dotfiles.rdp.desktop`. Stock Remmina is a manual emergency
 backup only. Dotfiles does not require or reinstall it.

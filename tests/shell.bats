@@ -212,6 +212,28 @@ CLIENT
   run "$setup_client" --ensure
   [ "$status" -eq 0 ]
   [[ "$output" != *"CHANGED"* ]]
+
+  seed="$XDG_CONFIG_HOME/dotfiles/reminenow-logon.notice"
+  notice="$XDG_CONFIG_HOME/reminenow/logon.notice"
+  [ ! -e "$notice" ]
+  printf short >"$seed"
+  chmod 600 "$seed"
+  run "$setup_client" --ensure
+  [ "$status" -ne 0 ]
+  [ ! -e "$notice" ]
+  truncate -s 26624 "$seed"
+  run "$setup_client" --check
+  [ "$status" -ne 0 ]
+  [ ! -e "$notice" ]
+  "$setup_client" --ensure
+  cmp "$seed" "$notice"
+  [ "$(stat -c %a "$notice")" = 600 ]
+  "$setup_client" --check
+  printf local >"$notice"
+  run "$setup_client" --ensure
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"CHANGED"* ]]
+  [ "$(cat "$notice")" = local ]
 }
 
 @test "dot-remmina-f5 builds a private native-resolution fullscreen profile" {

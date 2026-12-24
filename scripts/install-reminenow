@@ -61,7 +61,7 @@ if report["audit_incomplete"]:
 '
 if $check; then
   "$preferences" --reminenow --check
-  [[ -f "$config/reminenow-default" ]]
+  [[ -f "$config/reminenow-default" ]] || exit 1
 else
   "$preferences" --reminenow
   if [[ ! -f "$config/reminenow-default" ]]; then
@@ -69,4 +69,24 @@ else
     touch "$config/reminenow-default"
     echo "CHANGED Selected Reminenow for Work downloads."
   fi
+fi
+
+# A trusted, machine-specific WorkNotice grid (104 rows of 256 bytes).
+seed="$config/reminenow-logon.notice"
+notice="${XDG_CONFIG_HOME:-$HOME/.config}/reminenow/logon.notice"
+if [[ -f "$seed" && ! -e "$notice" && ! -L "$notice" ]]; then
+  if [[ -L "$seed" || ! -O "$seed" || $(stat -c %s "$seed") != 26624 || $(stat -c %a "$seed") != 600 ]]; then
+    echo "Expected a private Reminenow notice reference (26624 bytes, mode 600)." >&2
+    exit 1
+  fi
+  if $check; then
+    echo "Reminenow Work notice reference needs restoring." >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$notice")"
+  temporary=$(mktemp "$notice.XXXXXXXX")
+  trap 'rm -f -- "$temporary"' EXIT
+  cat "$seed" >"$temporary"
+  ln -T "$temporary" "$notice"
+  echo "CHANGED Restored the private Reminenow Work notice reference."
 fi
