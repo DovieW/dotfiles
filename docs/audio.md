@@ -80,3 +80,31 @@ you want sound again.
 Apply just the watcher with `bin/dotfiles apply --profile kubuntu-desktop --tags audio-mute`
 or use `kubuntu-laptop` on the laptop. Check its activity with
 `journalctl --user -u dot-audio-mute.service`.
+
+## Workstation desk and JetKVM playback
+
+The workstation uses a Keychron keyboard and a Logitech or Keychron mouse at
+the desk. Their input selects the PCM2902 USB Audio CODEC. JetKVM keyboard
+or mouse input selects JetKVM playback. A quiet desk stays local while you
+watch a video. Opening a remote desktop app has no effect. The microphone,
+volume, and mute settings are independent. If the chosen output is missing,
+the switcher leaves playback alone.
+
+WirePlumber priorities handle device availability. They cannot tell which
+keyboard was used. Plasma idle time combines both seats and keyd remaps the
+physical keyboards. A system bpftrace probe checks device IDs and event
+types before remapping. It reads no key codes or coordinates and only publishes
+seat changes to /run/desk-audio/target. A systemd user path unit runs pactl
+on changes, with no polling or new application. This uses Kubuntu packages
+and needs kernel BTF and administrator access for installation. The first
+deployment used about 86 MiB for the detector. Prefer a compositor signal if
+Plasma exposes per-device activity or kernel tracing becomes unavailable.
+
+Only devices/workstation.yml enables this hardware policy. Use
+`bin/dotfiles apply --profile kubuntu-desktop --tags desk-audio` after
+changing the system files. Use `--tags desk-audio-user` for user units alone.
+Check `systemctl status desk-audio-input`, `cat /run/desk-audio/target` and
+`pactl get-default-sink`. To stop switching, run
+`systemctl --user disable --now desk-audio.path desk-audio.service` and
+`sudo systemctl disable --now desk-audio-input`. Remove the manifest opt-in
+to keep future applies from enabling it again.

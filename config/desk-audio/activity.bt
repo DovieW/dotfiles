@@ -1,0 +1,19 @@
+fentry:input_handle_event
+/args.type == 1 || args.type == 2 || args.type == 3/
+{
+  $v = args.dev->id.vendor;
+  $p = args.dev->id.product;
+  $side = 0;
+  if ($v == 0x1d6b && $p == 0x0104) {
+    $side = 2;
+  } else if (args.type != 3 &&
+      (($v == 0x3434 && ($p == 0x0b30 || $p == 0xd030)) ||
+       ($v == 0x046d && ($p == 0x407f || $p == 0xc539)))) {
+    $side = 1;
+  }
+  if ($side != 0 && @last != $side) {
+    @last = $side;
+    printf("%d\n", $side);
+  }
+}
+END { clear(@last); }

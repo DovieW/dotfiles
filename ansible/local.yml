@@ -102,6 +102,13 @@
       when: dot_profile_data.features.kde | default(false)
       tags: [config, audio, audio-mute]
 
+    - name: Route workstation playback between the desk and JetKVM
+      ansible.builtin.import_tasks: tasks/desk-audio.yml
+      when:
+        - dot_profile == "kubuntu-desktop"
+        - dot_device_manifest.desk_audio | default(false)
+      tags: [config, audio, desk-audio]
+
     - name: Seed OBS recording profile
       ansible.builtin.import_tasks: tasks/obs.yml
       when: '"obs-studio" in (dot_profile_data.packages.apt | default([]))'

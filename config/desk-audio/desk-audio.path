@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch for desk and JetKVM playback changes
+[Path]
+PathChanged=/run/desk-audio/target
+TriggerLimitIntervalSec=0
+[Install]
+WantedBy=default.target

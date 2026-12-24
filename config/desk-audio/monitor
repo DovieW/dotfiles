@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu -o pipefail
+cd /usr/local/lib/desk-audio
+/usr/bin/bpftrace -q -B line activity.bt | while read -r side; do
+    case "$side" in
+        1) target=desk ;;
+        2) target=jetkvm ;;
+        *) continue ;;
+    esac
+    echo "$target" > /run/desk-audio/target
+done

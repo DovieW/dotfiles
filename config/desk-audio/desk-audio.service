@@ -1,0 +1,9 @@
+[Unit]
+Description=Route workstation playback to the last active seat
+After=pipewire-pulse.service
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/desk-audio/switch
+[Install]
+WantedBy=default.target

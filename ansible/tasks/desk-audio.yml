@@ -1,0 +1,77 @@
+---
+- name: Install the workstation input detector
+  become: "{{ not ansible_check_mode }}"
+  block:
+    - name: Check for the packaged audio tools
+      ansible.builtin.stat:
+        path: "/usr/bin/{{ item }}"
+      loop: [bpftrace, pactl]
+      register: desk_audio_tools
+
+    - name: Install kernel tracing and PipeWire client tools
+      ansible.builtin.apt:
+        name: [bpftrace, pulseaudio-utils]
+        state: present
+      when: not (desk_audio_tools.results | map(attribute='stat.exists') | min)
+
+    - name: Create the root-owned detector directory
+      ansible.builtin.file:
+        path: /usr/local/lib/desk-audio
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install the detector and system unit
+      ansible.builtin.copy:
+        src: "{{ dot_repo }}/config/desk-audio/{{ item.name }}"
+        dest: "{{ item.dir | default('/usr/local/lib/desk-audio') }}/{{ item.name }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode | default('0644') }}"
+      loop:
+        - {name: activity.bt}
+        - {name: monitor, mode: "0755"}
+        - {name: desk-audio-input.service, dir: /etc/systemd/system}
+      register: desk_audio_detector
+
+    - name: Start the workstation input detector on boot
+      ansible.builtin.systemd_service:
+        name: desk-audio-input.service
+        daemon_reload: "{{ desk_audio_detector.changed }}"
+        enabled: true
+        state: "{{ 'restarted' if desk_audio_detector.changed else 'started' }}"
+      when: not ansible_check_mode
+
+- name: Configure playback for the signed-in desktop
+  tags: [desk-audio-user]
+  block:
+    - name: Create playback directories
+      ansible.builtin.file:
+        path: "{{ ansible_facts.user_dir }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [.local/share/desk-audio, .config/systemd/user]
+
+    - name: Install the playback switch and user units
+      ansible.builtin.copy:
+        src: "{{ dot_repo }}/config/desk-audio/{{ item }}"
+        dest: >-
+          {{ ansible_facts.user_dir }}/{{
+            '.local/share/desk-audio' if item == 'switch' else '.config/systemd/user'
+          }}/{{ item }}
+        mode: "{{ '0755' if item == 'switch' else '0644' }}"
+      loop: [switch, desk-audio.path, desk-audio.service]
+      register: desk_audio_user
+
+    - name: Enable sign-in selection and watch for device changes
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: user
+        daemon_reload: "{{ desk_audio_user.changed and item == 'desk-audio.path' }}"
+        enabled: true
+        state: >-
+          {{ ('restarted' if desk_audio_user.changed else 'started')
+             if item == 'desk-audio.path' else ('started' if desk_audio_user.changed else omit) }}
+      loop: [desk-audio.path, desk-audio.service]
+      when: not ansible_check_mode

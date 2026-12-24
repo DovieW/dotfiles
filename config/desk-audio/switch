@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+desk=alsa_output.usb-Burr-Brown_from_TI_USB_Audio_CODEC-00.analog-stereo-output
+jetkvm=alsa_output.usb-JetKVM_USB_Emulation_Device-03.analog-stereo
+route=${1:-$(cat /run/desk-audio/target 2>/dev/null || true)}
+case "$route" in
+    desk) output=$desk; other=$jetkvm ;;
+    jetkvm) output=$jetkvm; other=$desk ;;
+    *) exit 0 ;;
+esac
+sinks=$(/usr/bin/pactl list short sinks)
+old=$(awk -v name="$other" '$2==name {print $1}' <<<"$sinks")
+awk -v name="$output" '$2==name {ok=1} END {exit !ok}' <<<"$sinks" || exit 0
+/usr/bin/pactl set-default-sink "$output"
+if [[ -n "$old" ]];then
+    while read -r stream sink rest; do
+        if [[ "$sink" == "$old" ]];then /usr/bin/pactl move-sink-input "$stream" "$output" || true; fi
+    done < <(/usr/bin/pactl list short sink-inputs)
+fi
