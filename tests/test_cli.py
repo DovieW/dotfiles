@@ -918,9 +918,13 @@ class DotCliTests(unittest.TestCase):
         self.assertIn("rightcontrol = rightcontrol", config)
         self.assertIn("leftmeta+leftshift+f23 = rightcontrol", config)
 
-    def test_desktop_enables_local_switching_during_keyboard_grabs(self):
-        desktop = json.loads((ROOT / "profiles/kubuntu-desktop.yml").read_text())
-        self.assertTrue(desktop["features"]["local_virtual_desktop_keys"])
+    def test_kubuntu_profiles_share_local_switching_during_keyboard_grabs(self):
+        load_profile = runpy.run_path(str(DOT))["load_profile"]
+        for name in ("kubuntu-laptop", "kubuntu-desktop"):
+            with self.subTest(profile=name):
+                features = load_profile(name)["features"]
+                self.assertTrue(features["local_virtual_desktop_keys"])
+                self.assertTrue(features["copilot_right_control"])
         config = (ROOT / "config/keyd/copilot-right-control.conf").read_text()
         task = (ROOT / "ansible/tasks/keyd.yml").read_text()
         for source in (config, task):

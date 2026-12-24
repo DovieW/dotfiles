@@ -36,6 +36,7 @@
     "kde": true,
     "ladybird": true,
     "lid_power_saver": true,
+    "local_virtual_desktop_keys": true,
     "luna_ocr": true,
     "meshcentral_agent": true,
     "memory_pressure_protection": true,

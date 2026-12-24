@@ -8,7 +8,7 @@ even when the same keycap's plain function key comes from the main keyboard.
 
 Meta+Z, Meta+X and Meta+C switch to General, Money and Work even when
 Reminenow grabs the keyboard. Press the current desktop's shortcut to toggle
-its remote window. The Kubuntu desktop profile enables these keyd mappings.
+its remote window. Both Kubuntu profiles inherit the same keyd mappings.
 A device can override `local_virtual_desktop_keys` in its manifest. Apply the
 `keyd` tag after changing it.
 
