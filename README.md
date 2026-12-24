@@ -131,6 +131,14 @@ credentials, and applies the selected profile. It links the canonical CLI to
 dotfiles
 ```
 
+Both Kubuntu profiles install a [ScanNCut USB rule](config/udev/70-dotfiles-scanncut.rules)
+for the Brother SDX125 (USB ID `04f9:210f`). To apply just this rule, use
+`dotfiles apply --profile kubuntu-laptop --tags scanncut` or substitute
+`kubuntu-desktop`. The active local desktop user gets access on connection.
+Chrome still asks you to select the cutter. If the cutter has powered off,
+turn it on and verify that `lsusb -d 04f9:210f` lists it before troubleshooting
+the browser. The rule does not enable other Brother devices.
+
 For managed browser work in WSL, use [`dotfiles wsl-browser`](docs/wsl-browser.md).
 It finds saved environments by repository, folder, or description and opens
 a visible WSLg Chrome window by default. Use `--invisible` only on request.

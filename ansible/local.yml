@@ -26,6 +26,11 @@
       tags: [always]
 
   tasks:
+    - name: Configure Brother ScanNCut USB access
+      ansible.builtin.import_tasks: tasks/scanncut.yml
+      when: dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]
+      tags: [config, scanncut]
+
     - name: Configure storage pressure cleanup
       ansible.builtin.import_tasks: tasks/storage-cleanup.yml
       when: dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]

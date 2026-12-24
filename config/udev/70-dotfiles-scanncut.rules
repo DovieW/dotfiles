@@ -1,0 +1,2 @@
+# Before 73-seat-late.rules so logind grants access only to the active local seat.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04f9", ATTR{idProduct}=="210f", TAG+="uaccess"
