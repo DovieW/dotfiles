@@ -4,6 +4,14 @@ Trace a physical key through the Linux input device, XKB, and Plasma before
 changing a shortcut. An Fn combination can come from a vendor hotkey device
 even when the same keycap's plain function key comes from the main keyboard.
 
+## Local desktop shortcuts
+
+Meta+Z, Meta+X and Meta+C switch to General, Money and Work even when
+Reminenow grabs the keyboard. Press the current desktop's shortcut to toggle
+its remote window. The Kubuntu desktop profile enables these keyd mappings.
+A device can override `local_virtual_desktop_keys` in its manifest. Apply the
+`keyd` tag after changing it.
+
 ## Find the event and any existing handler
 
 1. Inspect `/proc/bus/input/devices` and `/dev/input/by-path/` for the built-in

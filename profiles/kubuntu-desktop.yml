@@ -13,6 +13,7 @@
     "ideapad_fn_lock": false,
     "krdp_server": true,
     "lid_power_saver": false,
+    "local_virtual_desktop_keys": true,
     "nvidia_driver": false,
     "nvidia_dynamic_boost": false,
     "touchpad_jump_workaround": false

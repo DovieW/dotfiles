@@ -25,7 +25,7 @@
     owner: root
     group: root
     mode: "0755"
-  when: dot_device_manifest.local_virtual_desktop_keys | default(false)
+  when: dot_device_manifest.local_virtual_desktop_keys | default(dot_profile_data.features.local_virtual_desktop_keys | default(false))
 
 - name: Install the managed keyboard mappings
   become: true

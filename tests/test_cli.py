@@ -918,6 +918,16 @@ class DotCliTests(unittest.TestCase):
         self.assertIn("rightcontrol = rightcontrol", config)
         self.assertIn("leftmeta+leftshift+f23 = rightcontrol", config)
 
+    def test_desktop_enables_local_switching_during_keyboard_grabs(self):
+        desktop = json.loads((ROOT / "profiles/kubuntu-desktop.yml").read_text())
+        self.assertTrue(desktop["features"]["local_virtual_desktop_keys"])
+        config = (ROOT / "config/keyd/copilot-right-control.conf").read_text()
+        task = (ROOT / "ansible/tasks/keyd.yml").read_text()
+        for source in (config, task):
+            self.assertIn("dot_profile_data.features.local_virtual_desktop_keys", source)
+        for number, key in enumerate("zxc", 1):
+            self.assertIn(f"{key} = command(/usr/local/bin/dot-keyd-desktop {number})", config)
+
     def test_remote_support_precedes_identity_and_requires_tailscale(self):
         cli = DOT.read_text()
         support = (ROOT / "scripts/bootstrap-remote-support").read_text()
