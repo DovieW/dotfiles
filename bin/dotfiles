@@ -4512,6 +4512,20 @@ def _cmd_apply(args: argparse.Namespace) -> None:
         record_kde_baseline()
 
 
+DOTBOOT_LAUNCHER = Path("/opt/dotboot/first.sh")
+
+
+def finish_dotboot(profile: str) -> None:
+    """Retire the first-login launcher even when setup resumed outside setup.sh."""
+    if profile != "kubuntu-desktop" or not DOTBOOT_LAUNCHER.is_file():
+        return
+    # first.sh checks this literal path even when XDG_STATE_HOME is set.
+    marker = Path.home() / ".local/state/dotfiles/workstation-setup.done"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    if not marker.exists():
+        marker.touch(mode=0o600)
+
+
 def cmd_bootstrap(args: argparse.Namespace) -> None:
     profile = load_profile(args.profile)
     if profile.get("features", {}).get("mac_rex"):
@@ -4746,6 +4760,7 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
             f"Restored finalized computer {device}. "
             f"Run dotfiles doctor --profile {profile['name']}."
         )
+    finish_dotboot(profile["name"])
 
 
 def apply_finalization_policy(profile: dict[str, Any], manifest: dict[str, Any]) -> None:
@@ -4837,6 +4852,7 @@ def cmd_finalize(args: argparse.Namespace) -> None:
     path = STATE_DIR / "finalization" / f"{device}.json"
     atomic_text(path, json.dumps(completion, indent=2) + "\n", 0o600)
     write_finalization_handoff(profile["name"], device)
+    finish_dotboot(profile["name"])
     print(f"Finalization policy applied for {device}; completion recorded at {path}")
 
 

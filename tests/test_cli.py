@@ -22,6 +22,26 @@ os.environ["DOTFILES_TESTING"] = "1"
 
 
 class DotCliTests(unittest.TestCase):
+    def test_dotboot_only_after_successful_desktop_setup(self):
+        finish = runpy.run_path(str(DOT))["finish_dotboot"]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            launcher = home / "first.sh"
+            marker = home / ".local/state/dotfiles/workstation-setup.done"
+            with mock.patch.object(Path, "home", return_value=home), mock.patch.dict(
+                finish.__globals__, {"DOTBOOT_LAUNCHER": launcher}
+            ):
+                finish("kubuntu-desktop")
+                self.assertFalse(marker.exists())
+                launcher.touch()
+                finish("kubuntu-laptop")
+                self.assertFalse(marker.exists())
+                finish("kubuntu-desktop")
+                self.assertTrue(marker.is_file())
+                os.utime(marker, (1, 1))
+                finish("kubuntu-desktop")
+                self.assertEqual(marker.stat().st_mtime, 1)
+
     def test_headless_apply_chatgpt_close_choices(self):
         module = runpy.run_path(str(DOT))
         ensure = module["ensure_chatgpt_closed_for_headless_apply"]
