@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Remote Desktop Connection
+Name=Reminenow
 Comment=Open a Windows Remote Desktop file fullscreen
 Exec=/bin/sh -c "exec \\"\\$HOME/.local/bin/dot-rdp\\" \\"\\$1\\"" dot-rdp %f
-Icon=FreeRDP
+Icon=io.github.doview.Reminenow
 Terminal=false
 NoDisplay=true
 StartupNotify=true
-StartupWMClass=sdl-freerdp
+StartupWMClass=io.github.doview.Reminenow
 MimeType=application/x-rdp;application/x-remmina;
 Categories=Network;RemoteAccess;

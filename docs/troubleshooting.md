@@ -124,40 +124,21 @@ dotfiles apply --profile kubuntu-laptop --tags rdp
 dotfiles doctor --profile kubuntu-laptop
 ```
 
-Both `.rdp` and Azure `.rdpw` files should report the MIME type
-`application/x-rdp` or Ubuntu's competing `application/x-remmina` type. Both
-MIME defaults intentionally point to the extension-aware managed dispatcher;
-native `.remmina` profiles still delegate directly to Remmina.
+For a desktop use `--profile kubuntu-desktop`. Both profiles install
+Reminenow for ordinary RDP files, saved profiles and portal downloads. The
+initial build needs SSH access to the private Reminenow repository. Check
+`~/.local/bin/reminenow --doctor --json` and `scripts/install-reminenow --check`.
+Reapply preserves local builds and active sessions. Reopen after disconnecting
+if the audit reports stale code.
 
-Ordinary downloads open fullscreen in stock SDL FreeRDP. F5-style downloads
-with `gatewayaccesstoken` use the restored Remmina workflow, which avoids SDL's
-local target-credential form without patching FreeRDP. The generated Remmina
-profile exists only in the per-user runtime directory, is readable only by the
-user, and is erased after Remmina has consumed it. Certificate validation
-remains enabled.
+Both `application/x-rdp` and `application/x-remmina` should resolve to
+`io.github.doview.dotfiles.rdp.desktop`. Stock Remmina is a manual emergency
+backup only. Dotfiles does not require or reinstall it.
 
-When the F5 file specifies gateway token authentication, disables CredSSP,
-and supplies no desktop credentials, the generated profile uses a placeholder
-username and an empty password to suppress Remmina's local credentials prompt.
-The gateway still authenticates the session with the downloaded token.
+Only portal downloads with a gateway token use the temporary Work profile.
+For a manual launch use `reminenow --f5` with a fresh download.
 
-For persistent F5 routing, create the empty file
-`~/.config/dotfiles/reminenow-default` under the user configuration directory.
-Remove it to restore stock Remmina. This affects only work portal downloads.
-The one-time launch button and its cancellation leave this preference intact.
-
-Without that file, to try Reminenow through browser auto-open, run `reminenow --next-f5`
-before initiating a connection. Only the next F5 download within ten
-minutes uses the personal client. Run `reminenow --cancel-next-f5` to cancel.
-
-For a manual Reminenow launch, use `reminenow --f5` and select a fresh
-portal download, or run `dot-remmina-f5 --reminenow FILE.rdp`. The helper
-writes preferences to `reminenow/remmina.pref` under the user configuration
-directory. Reminenow consumes the generated profile on load. The original
-download cleanup rules still apply. If the personal build is unavailable, remove the default
-preference and use a fresh download. Never send the same one-time file to both clients.
-
-At each launch, the managed Remmina helper queries KScreen for the primary
+For Work launches, the managed Reminenow helper queries KScreen for the primary
 display's current physical canvas and Plasma scale. It has Windows render at
 that same desktop scale while selecting FreeRDP's closest supported 100%, 140%,
 or 180% device bucket. This follows monitor and scaling changes without another
@@ -173,7 +154,7 @@ The ephemeral profile starts with keyboard grabbing enabled, so ordinary
 desktop shortcuts are sent to remote Windows; tapping Right Control releases
 or restores the grab. The fullscreen toolbar is disabled completely, including
 its edge-hover activation area. Managed Right Control shortcuts use `V` to send
-the local clipboard as keystrokes, `M` to minimize Remmina, and `F9` to toggle
+the local clipboard as keystrokes, `M` to minimize Reminenow, and `F9` to toggle
 view-only mode. Standard bidirectional RDP clipboard redirection is also
 enabled; the keystroke command remains available as a fallback for targets or
 fields where clipboard redirection does not work.
@@ -189,7 +170,7 @@ local clipboard for immediate pasting.
 The generated profile selects Remmina's Best quality preset, and dotfiles
 manages that preset with FreeRDP's font-smoothing flag enabled. If remote text
 looks jagged after an update, reconnect the RDP session and verify that
-`rdp_quality_9=80` remains in `~/.config/remmina/remmina.pref`.
+`rdp_quality_9=80` remains in `~/.config/reminenow/remmina.pref`.
 
 F5 launch tokens are short-lived and may be single-use. If a launch was
 interrupted or used for diagnostics, download a fresh `.rdp` file before

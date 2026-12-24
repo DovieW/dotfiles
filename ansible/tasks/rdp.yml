@@ -7,20 +7,33 @@
     fail_msg: >-
       Native .rdp file handling is managed only for the Kubuntu desktop.
 
-- name: Install or upgrade FreeRDP's current SDL client
+- name: Install Reminenow build and runtime dependencies
   become: true
   ansible.builtin.apt:
     name:
-      - freerdp-sdl
-      - remmina
-      - remmina-plugin-rdp
-    state: latest  # noqa package-latest
+      - build-essential
+      - cmake
+      - gettext
+      - git
+      - libcurl4-openssl-dev
+      - libgcrypt20-dev
+      - libgtk-3-dev
+      - libjson-glib-dev
+      - libpcre2-dev
+      - libsecret-1-dev
+      - libsodium-dev
+      - libssl-dev
+      - libwayland-dev
+      - pkg-config
+      - python3-gi
+      - shared-mime-info
+      - xdg-utils
+    state: present
     update_cache: true
     cache_valid_time: 3600
 
-- name: Explain Remote Desktop check mode
-  ansible.builtin.debug:
-    msg: >-
-      FreeRDP's SDL client provides native Wayland RDP-file support. Portable
-      apply registers the file type and its fullscreen launcher.
-  when: ansible_check_mode
+- name: Provide the WebAuthn-capable FreeRDP runtime for targeted RDP setup
+  ansible.builtin.command: /home/linuxbrew/.linuxbrew/bin/brew install freerdp
+  args:
+    creates: /home/linuxbrew/.linuxbrew/opt/freerdp/lib/cmake/FreeRDP3
+  when: "'rdp' in ansible_run_tags"

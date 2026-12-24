@@ -164,27 +164,54 @@
   [ "$(cat "$clipboard")" = "firstsecond" ]
 }
 
-@test "dot-rdp routes F5 launch files through the managed Remmina flow" {
-  fake_bin="$BATS_TEST_TMPDIR/rdp-bin"
-  captured_argv="$BATS_TEST_TMPDIR/rdp-argv"
-  rdp_file="$BATS_TEST_TMPDIR/f5-launch.rdp"
-  mkdir -p "$fake_bin"
-  printf '%s\n' \
-    '#!/usr/bin/env bash' \
-    'printf "%s\n" "$@" >"$DOT_TEST_RDP_ARGV"' >"$fake_bin/dot-remmina-f5"
-  chmod +x "$fake_bin/dot-remmina-f5"
-  printf '%s\r\n' \
-    'full address:s:remote.example.test' \
-    'enablecredsspsupport:i:0' \
-    'gatewayaccesstoken:s:one-time-token' >"$rdp_file"
+@test "dot-rdp always hands personal files and Work downloads to Reminenow" {
+  bats_require_minimum_version 1.5.0
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.local/bin"
+  export PATH="$HOME/.local/bin:$PATH"
+  printf '#!/bin/sh\nexit 9\n' >"$HOME/.local/bin/remmina"
+  printf '#!/bin/sh\necho "$1"\necho "$2"\n' >"$HOME/.local/bin/reminenow"
+  chmod +x "$HOME"/.local/bin/*
+  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  for name in 'My PC.rdp' personal.RDP azure.rdpw profile.remmina Work.rdp; do
+    file="$BATS_TEST_TMPDIR/$name"
+    echo 'full address:s:example.invalid' >"$file"
+    if [[ $name == Work.rdp ]]; then echo 'gatewayaccesstoken:s:fixture' >>"$file"; fi
+    run "$launcher" "$file"
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = --connect ]
+    [ "${lines[1]}" = "$file" ]
+    [ -f "$file" ]
+  done
+  run -127 env DOT_REMINENOW_CLIENT="$HOME/missing" "$launcher" "$file"
+  [ "$status" -eq 127 ]
+}
 
-  run env PATH="$fake_bin:$PATH" \
-    DOT_TEST_RDP_ARGV="$captured_argv" \
-    DOT_REMMINA_F5_HELPER="$fake_bin/dot-remmina-f5" \
-    "$BATS_TEST_DIRNAME/../config/rdp/dot-rdp" "$rdp_file"
-
+@test "Reminenow setup checks without changes and keeps an existing installation" {
+  export HOME="$BATS_TEST_TMPDIR/home"
+  export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+  setup_client="$BATS_TEST_DIRNAME/../scripts/install-reminenow"
+  run "$setup_client" --check
+  [ "$status" -ne 0 ]
+  [ ! -e "$HOME" ]
+  mkdir -p "$HOME/.local/bin" "$XDG_DATA_HOME/applications"
+  touch "$XDG_DATA_HOME/applications/io.github.doview.Reminenow.desktop"
+  cat >"$HOME/.local/bin/reminenow" <<'CLIENT'
+#!/bin/sh
+[ "$1" = --doctor ] || exit 1
+echo '{"engine":true,"dependencies":true,"rdpewa":true,"rdp_plugin":true,"secret_plugin":true,"f5_helper":true,"running":[{"reopen_after_disconnect":true}],"audit_incomplete":false}'
+CLIENT
+  chmod +x "$HOME/.local/bin/reminenow"
+  run "$setup_client" --ensure
   [ "$status" -eq 0 ]
-  [ "$(cat "$captured_argv")" = "$rdp_file" ]
+  [[ "$output" == *"Reopen Reminenow"* ]]
+  [ -f "$XDG_CONFIG_HOME/dotfiles/reminenow-default" ]
+  [ ! -e "$XDG_CONFIG_HOME/remmina" ]
+  run "$setup_client" --check
+  [ "$status" -eq 0 ]
+  run "$setup_client" --ensure
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"CHANGED"* ]]
 }
 
 @test "dot-remmina-f5 builds a private native-resolution fullscreen profile" {
@@ -339,7 +366,7 @@ CLIENT
   export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
   export PATH="$BATS_TEST_TMPDIR:$PATH"
   mkdir -p "$XDG_RUNTIME_DIR"
-  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  launcher="$DOT_REMMINA_F5_HELPER"
   download="$BATS_TEST_TMPDIR/Work file.rdp"
   printf '#!/bin/sh\nexit 9\n' >"$BATS_TEST_TMPDIR/sdl-freerdp"
   printf '#!/bin/sh\ngrep "^server=" "$2"\nrm "$2"\n' >"$DOT_REMINENOW_CLIENT"
@@ -372,7 +399,7 @@ PYDATA
   export PATH="$BATS_TEST_TMPDIR:$PATH"
   mkdir -p "$XDG_RUNTIME_DIR"
   ticket="$XDG_RUNTIME_DIR/reminenow-next-f5"
-  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  launcher="$DOT_REMMINA_F5_HELPER"
   download="$BATS_TEST_TMPDIR/test.rdp"
   printf '%s\n' 'full address:s:pc.example.test' 'gatewayhostname:s:gw.example.test' \
     'gatewayaccesstoken:s:fixture' >"$download"
@@ -405,7 +432,7 @@ PYDATA
   export DOT_REMMINA_F5_HELPER="$BATS_TEST_DIRNAME/../config/rdp/dot-remmina-f5"
   export PATH="$BATS_TEST_TMPDIR:$PATH"
   mkdir -p "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/dotfiles"
-  launcher="$BATS_TEST_DIRNAME/../config/rdp/dot-rdp"
+  launcher="$DOT_REMMINA_F5_HELPER"
   for client in remmina reminenow; do
     printf '#!/bin/sh\nbasename "$0"\nrm "$2"\n' >"$BATS_TEST_TMPDIR/$client"
     chmod +x "$BATS_TEST_TMPDIR/$client"

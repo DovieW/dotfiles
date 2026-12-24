@@ -7,4 +7,9 @@
     <glob pattern="*.rdpw" weight="90"/>
     <glob pattern="*.RDPW" weight="90"/>
   </mime-type>
+  <mime-type type="application/x-remmina">
+    <comment>Remote Desktop profile</comment>
+    <glob pattern="*.remmina"/>
+    <glob pattern="*.rdpx"/>
+  </mime-type>
 </mime-info>

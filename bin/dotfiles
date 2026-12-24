@@ -3844,7 +3844,9 @@ def apply_direct(
                 ["update-desktop-database", str(Path.home() / ".local/share/applications")],
                 check=False,
             )
-    if features.get("rdp_files") and selected("rdp", "config"):
+    if features.get("rdp_files") and selected("rdp", "config") and check:
+        run([str(ROOT / "scripts/install-reminenow"), "--check"])
+    elif features.get("rdp_files") and selected("rdp", "config"):
         legacy_rdp_desktop = (
             Path.home() / ".local/share/applications/dot-rdp.desktop"
         )
@@ -3870,22 +3872,16 @@ def apply_direct(
         for source, destination in rdp_mappings.items():
             file_changed = link_file(source, destination)
             changes += int(file_changed)
-        remmina_preferences = run(
-            [
-                str(Path.home() / ".local/libexec/dotfiles/configure-remmina"),
-            ],
+        client_setup = run(
+            [str(ROOT / "scripts/install-reminenow"), "--ensure"],
             check=False,
             capture=True,
         )
-        if remmina_preferences.returncode != 0:
-            raise DotError(
-                remmina_preferences.stderr.strip()
-                or remmina_preferences.stdout.strip()
-                or "Failed to configure Remmina scaling."
-            )
-        if remmina_preferences.stdout:
-            print(remmina_preferences.stdout, end="")
-        changes += remmina_preferences.stdout.count("CHANGED ")
+        if client_setup.returncode:
+            raise DotError(client_setup.stderr.strip() or "Reminenow setup failed.")
+        if client_setup.stdout:
+            print(client_setup.stdout, end="")
+        changes += client_setup.stdout.count("CHANGED ")
         if command_exists("update-mime-database"):
             run(
                 [
@@ -11850,25 +11846,14 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             or f"run dotfiles apply --profile {profile['name']} --tags vscode",
         )
     if profile.get("features", {}).get("rdp_files"):
-        rdp_client = shutil.which("sdl-freerdp") or shutil.which(
-            "sdl-freerdp3"
+        client_check = run(
+            [str(ROOT / "scripts/install-reminenow"), "--check"],
+            check=False,
+            capture=True,
         )
-        remmina_client = shutil.which("remmina")
         rdp_launcher = Path.home() / ".local/bin/dot-rdp"
         krdp_launcher = Path.home() / ".local/bin/krdp-client"
         remmina_launcher = Path.home() / ".local/bin/dot-remmina-f5"
-        remmina_preferences = Path.home() / (
-            ".local/libexec/dotfiles/configure-remmina"
-        )
-        remmina_preferences_check = (
-            run(
-                [str(remmina_preferences), "--check"],
-                check=False,
-                capture=True,
-            )
-            if remmina_preferences.exists()
-            else None
-        )
         rdp_desktop = (
             Path.home()
             / ".local/share/applications/io.github.doview.dotfiles.rdp.desktop"
@@ -11896,14 +11881,12 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             else {}
         )
         rdp_ok = bool(
-            rdp_client
-            and remmina_client
+            client_check.returncode == 0
             and rdp_launcher.exists()
             and krdp_launcher.exists()
             and (Path.home() / ".local/libexec/krdp-audio-client").exists()
             and remmina_launcher.exists()
-            and remmina_preferences_check is not None
-            and remmina_preferences_check.returncode == 0
+            and (Path.home() / ".local/libexec/dotfiles/configure-remmina").exists()
             and rdp_desktop.exists()
             and krdp_desktop.exists()
             and rdp_mime.exists()
@@ -11916,7 +11899,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         failures += not doctor_check(
             "Remote Desktop files",
             rdp_ok,
-            "managed FreeRDP launchers plus ephemeral Remmina F5 flow; .rdp/.rdpw open fullscreen"
+            "Reminenow for personal RDP files and temporary Work downloads"
             if rdp_ok
             else f"run dotfiles apply --profile {profile['name']} --tags rdp",
         )

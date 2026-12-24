@@ -165,40 +165,20 @@ editor and its supported Remote WSL integration.
 
 ## Remote Desktop files
 
-The Kubuntu profile installs Ubuntu's current FreeRDP SDL and Remmina clients
-and registers `application/x-rdp` for both `.rdp` and Azure `.rdpw` files.
-Dolphin therefore opens downloads directly with the managed `dot-rdp`
-dispatcher.
+Both Kubuntu profiles build Reminenow from a pinned private Git revision on
+first setup, using the Homebrew FreeRDP runtime. The installer checks the package,
+libraries and WebAuthn channel before enabling it. Reapplying keeps an existing
+local build and reports any sessions that need reopening.
 
-Ordinary files use the stock SDL client in fullscreen dynamic-resolution mode.
-Token-bearing F5 webtop files use the restored Remmina flow: a managed helper
-reads the target, gateway, and short-lived token; generates a mode-0600 profile
-under the per-user runtime directory; queries KScreen for the current primary
-display's physical canvas and scale; enters fullscreen through the profile view
-mode; and deletes the generated profile. Windows uses the matching desktop
-scale and the closest supported 100%, 140%, or 180% device bucket. The launcher does not pass
-Remmina's command-line fullscreen override because it substitutes GTK's
-low-resolution logical surface and produces blurry client-side enlargement.
-It selects Remmina's Best rendering preset, with FreeRDP font smoothing
-explicitly enabled, so Windows text uses ClearType-style antialiasing rather
-than the jagged low-bandwidth preset.
-Company hostnames and tokens are never committed or logged.
+The managed desktop entry owns both `application/x-rdp` and
+`application/x-remmina`. The dispatcher passes files to Reminenow. Only
+token-bearing F5 downloads use the Work helper and its temporary mode-0600
+profile. Personal connections stay on the current desktop. Stock Remmina is
+an optional manual backup.
 
-After Remmina returns success, the helper schedules a one-shot systemd user
-timer to delete the original F5 file after 30 minutes if it is still unchanged
-in the configured Downloads folder. Move the file out of Downloads to keep it.
-A failed launch leaves the download in place. Pending cleanup is lost if the
-systemd user manager stops, for example at reboot.
-
-Remmina's Ubuntu MIME package classifies ordinary `.rdp` downloads as
-`application/x-remmina`, so the managed desktop entry also owns that MIME
-default. The launcher routes actual `.rdp`/`.rdpw` files to FreeRDP while
-preserving `.remmina`/`.rdpx` profile support through Remmina.
-
-The launcher never disables certificate validation, places credentials on the
-command line, or rewrites company files. Ordinary FreeRDP arguments use its
-stdin channel. The Remmina path deliberately uses distribution packages rather
-than a patched or locally compiled RDP client.
+After a successful Work launch the helper schedules deletion of the unchanged
+download after 30 minutes. Moving the file out of Downloads preserves it.
+A failed launch leaves the file in place.
 
 ## Adapters
 

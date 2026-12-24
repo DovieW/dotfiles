@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Bootstrap a reviewed desktop revision. Leave independently updated builds alone.
+set -euo pipefail
+revision=80873541267c3d6f18c7f66d708593a56c0f8f6d
+root=$(cd "$(dirname "$0")/.." && pwd)
+client="$HOME/.local/bin/reminenow"
+desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.doview.Reminenow.desktop"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+preferences="$root/config/rdp/configure-remmina"
+case "${1:---ensure}" in
+  --check) check=true ;;
+  --ensure) check=false ;;
+  *) echo "Usage: install-reminenow [--check|--ensure]" >&2; exit 2 ;;
+esac
+
+if [[ ! -x $client || ! -f $desktop ]]; then
+  if $check; then echo "Reminenow is missing." >&2; exit 1; fi
+  export FREERDP_PREFIX="${FREERDP_PREFIX:-/home/linuxbrew/.linuxbrew/opt/freerdp}"
+  if [[ ! -d $FREERDP_PREFIX/lib/cmake/FreeRDP3 ]]; then
+    echo 'Install the Homebrew freerdp formula before setting up Reminenow.' >&2
+    exit 1
+  fi
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles"
+  mkdir -p "$cache"
+  tmp=$(mktemp -d "$cache/reminenow.XXXXXXXX")
+  cleanup() {
+    if (( $? != 0 )); then tail -35 "$tmp/build.log" >&2; fi
+    rm -rf -- "$tmp"
+  }
+  trap cleanup EXIT
+  (
+    cd "$tmp"
+    git init -q
+    GIT_SSH_COMMAND='ssh -o BatchMode=yes' git fetch -q --depth=1 git@github.com:DovieW/Reminenow.git "$revision"
+    git checkout -q --detach "$revision"
+    export PATH="/usr/bin:/bin:$PATH"
+    export PKG_CONFIG_PATH="$FREERDP_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+    personal/configure
+    cmake --build build -j 8
+    cmake --install build --strip
+    personal/package
+    cd build
+    sha256sum --check SHA256SUMS
+    installer="./reminenow-$(cat ../personal/VERSION)-linux-amd64/install"
+    "$installer" --check
+    "$installer"
+  ) >"$tmp/build.log" 2>&1
+  echo "CHANGED Installed Reminenow."
+fi
+
+"$client" --doctor --json | /usr/bin/python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+for key in ("engine", "dependencies", "rdpewa", "rdp_plugin", "secret_plugin", "f5_helper"):
+    if not report.get(key):
+        sys.exit(f"Reminenow check failed: {key}")
+if any(row["reopen_after_disconnect"] for row in report["running"]):
+    print("Reopen Reminenow after disconnecting to activate the installed build.")
+if report["audit_incomplete"]:
+    print("Reminenow could not audit all running processes.")
+'
+if $check; then
+  "$preferences" --reminenow --check
+  [[ -f "$config/reminenow-default" ]]
+else
+  "$preferences" --reminenow
+  if [[ ! -f "$config/reminenow-default" ]]; then
+    mkdir -p "$config"
+    touch "$config/reminenow-default"
+    echo "CHANGED Selected Reminenow for Work downloads."
+  fi
+fi

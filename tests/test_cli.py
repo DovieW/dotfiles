@@ -4266,16 +4266,11 @@ else:
         self.assertTrue(profile["features"]["rdp_files"])
         self.assertTrue(profile["features"]["safe_keystroke_paste"])
         self.assertIn("code", profile["packages"]["apt"])
-        self.assertIn("freerdp-sdl", profile["packages"]["apt"])
-        self.assertIn("remmina", profile["packages"]["apt"])
-        self.assertIn("remmina-plugin-rdp", profile["packages"]["apt"])
+        self.assertIn("freerdp", profile["packages"]["brew"])
         self.assertEqual(catalog["tools"]["code"]["provider"], "apt")
-        self.assertEqual(catalog["tools"]["freerdp-sdl"]["provider"], "apt")
-        self.assertEqual(catalog["tools"]["remmina"]["provider"], "apt")
-        self.assertEqual(
-            catalog["tools"]["remmina-plugin-rdp"]["provider"],
-            "apt",
-        )
+        for stock in ("remmina", "remmina-plugin-rdp", "freerdp-sdl"):
+            self.assertNotIn(stock, profile["packages"]["apt"])
+            self.assertNotIn("- " + stock, rdp_role)
         self.assertIn("tasks/vscode.yml", playbook)
         self.assertIn("tasks/rdp.yml", playbook)
         self.assertIn("tasks/safe-keystroke-paste.yml", playbook)
@@ -4290,17 +4285,12 @@ else:
         )
         self.assertIn("Pin-Priority: 9999", vscode)
         self.assertIn("state: latest", vscode)
-        self.assertIn("- freerdp-sdl", rdp_role)
-        self.assertIn("- remmina", rdp_role)
-        self.assertIn("- remmina-plugin-rdp", rdp_role)
-        self.assertIn("client_options=(/f /dynamic-resolution)", rdp_launcher)
-        self.assertIn("gatewayaccesstoken:s:", rdp_launcher)
-        self.assertIn("DOT_REMMINA_F5_HELPER", rdp_launcher)
-        self.assertIn('"$client" /args-from:stdin', rdp_launcher)
-        self.assertNotIn(
-            'exec "$client" "$rdp_file" "${client_options[@]}"',
-            rdp_launcher,
-        )
+        self.assertIn("libgtk-3-dev", rdp_role)
+        self.assertIn("scripts/install-reminenow", cli)
+        self.assertIn(".local/bin/reminenow", rdp_launcher)
+        self.assertIn('exec "$client" --connect "$rdp_file"', rdp_launcher)
+        self.assertNotIn("exec remmina ", rdp_launcher)
+        self.assertNotIn("sdl-freerdp", rdp_launcher)
         self.assertNotIn("cert:ignore", rdp_launcher)
         self.assertNotIn("/p:", rdp_launcher)
         self.assertIn('"scale": "1"', remmina_launcher)
