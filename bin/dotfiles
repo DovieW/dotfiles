@@ -3077,6 +3077,12 @@ def apply_direct(
                 ["update-desktop-database", str(Path.home() / ".local/share/applications")],
                 check=False,
             )
+    if features.get("screenshot_autosave") and selected("screenshot-autosave", "screenshots", "kde"):
+        marker = Path.home() / ".config/mods/screenshot-autosave"
+        if not marker.exists():
+            changes += 1
+            if not check:
+                atomic_bytes(marker, b"", 0o600)
     if features.get("kde") and selected("screenshots", "kde"):
         if features.get("luna_ocr"):
             run([str(ROOT / "scripts/install-luna-ocr"), "--ensure"], cwd=ROOT)
