@@ -9,6 +9,15 @@ pre-existing edits are not included. If committing or pushing fails, report the
 failure explicitly and do not claim the changes were pushed. Follow any explicit
 user instruction to leave a particular change uncommitted or unpushed.
 
+## Never leave one-off fixes
+
+Make every lasting setup, repair and upgrade reproducible from this repository.
+Change the managed source and apply it through the normal provisioning path.
+Cover every affected profile, including future installs and rebuilds. Express
+hardware differences in profile or device data. Verify both a fresh install
+and a repeat apply. Remove temporary diagnostic overrides after validation.
+If deployment is blocked, record what remains and keep the fix open.
+
 ## Personal software
 
 Read the [Personal software manifesto](https://github.com/DovieW/lifeops/blob/main/PERSONAL-SOFTWARE.md) for the design principles. Keep it independent of the build. Use personal names for applications, descriptive names for mods and verbs for actions. Preserve machine identifiers and compatibility commands. Look for an existing mod, capability or platform service to extend first.

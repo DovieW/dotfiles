@@ -489,6 +489,16 @@ and [remote access guide](https://herdr.dev/docs/persistence-remote/).
 
 Tmux and its plugins remain installed for recovery and existing sessions.
 
+Both Kubuntu profiles on Ubuntu 26.04 amd64 use the signed
+[Ghostty Ubuntu PPA](https://launchpad.net/~mkasberg/+archive/ubuntu/ghostty-ubuntu)
+for Ghostty alone. Ubuntu's 1.3.0 build crashed while rendering Herdr on both
+machines. Keep the version check until Ubuntu supplies 1.4.0 or later.
+The signing fingerprint is `0721FDF5FECB88DC6920361657C8EF455CEAE491`.
+Run `dotfiles apply --profile kubuntu-desktop --tags ghostty` for the package
+alone, substituting `kubuntu-laptop` on laptops. Existing terminal windows
+keep running until you close them. Confirm the replacement with
+`/usr/bin/ghostty +version` and open Herdr in a fresh Ghostty process.
+
 Ghostty uses `~/.config/ghostty/config`, copied from the authoritative
 repository configuration. It deliberately provides no window chrome, tabs, or
 scrollbar because Herdr owns those functions. FiraCode Nerd Font Mono is resolved

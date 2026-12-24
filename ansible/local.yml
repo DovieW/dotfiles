@@ -347,6 +347,15 @@
       when: dot_profile_data.features.copyq | default(false)
       tags: [packages, clipboard, app-updates]
 
+    - name: Manage Ghostty for Ubuntu 26.04 on amd64
+      ansible.builtin.import_tasks: tasks/ghostty.yml
+      when:
+        - '"ghostty" in (dot_profile_data.packages.apt | default([]))'
+        - ansible_facts.distribution == "Ubuntu"
+        - ansible_facts.distribution_release == "resolute"
+        - ansible_facts.architecture == "x86_64"
+      tags: [packages, app-updates, ghostty]
+
     # Workstation policy intentionally follows current stable repository candidates.
     - name: Install or upgrade APT packages to latest repository candidates  # noqa package-latest
       become: true

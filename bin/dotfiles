@@ -4375,6 +4375,7 @@ def _cmd_apply(args: argparse.Namespace) -> None:
         selected_tags
         & {
             "packages",
+            "ghostty",
             "file-manager",
             "docker",
             "gpu",

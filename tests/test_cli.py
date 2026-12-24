@@ -2536,6 +2536,19 @@ else:
             'expected_hiding = {"autohide", "none"}', DOT.read_text()
         )
 
+    def test_ghostty_source_is_scoped_to_the_terminal_on_both_profiles(self):
+        load = runpy.run_path(str(DOT))["load_profile"]
+        for name in ("kubuntu-desktop", "kubuntu-laptop"):
+            self.assertIn("ghostty", load(name)["packages"]["apt"])
+        source = (ROOT / "config/apt/ghostty.sources").read_text()
+        self.assertIn("Signed-By: /usr/share/keyrings/dotfiles-ghostty.asc", source)
+        self.assertIn("Suites: resolute", source)
+        policy = (ROOT / "config/apt/ghostty.pref").read_text()
+        self.assertEqual(policy.strip().split("\n\n"), [
+            f"Package: {package}\nPin: release o=LP-PPA-mkasberg-ghostty-ubuntu\nPin-Priority: {priority}"
+            for package, priority in [("ghostty", 500), ("*", -1)]
+        ])
+
     def test_kubuntu_manages_ghostty_as_a_minimal_shell_frontend(self):
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         config = (ROOT / "config/ghostty/config").read_text()

@@ -1,0 +1,37 @@
+---
+# Ubuntu 26.04's Ghostty 1.3.0 crashes in its I/O thread with Herdr.
+# Restrict the PPA to Ghostty so it cannot replace the system Zig compiler.
+- name: Install the Ghostty key and package policy before enabling the source
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/apt/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: ghostty.asc, dest: /usr/share/keyrings/dotfiles-ghostty.asc }
+    - { src: ghostty.pref, dest: /etc/apt/preferences.d/ghostty.pref }
+    - { src: ghostty.sources, dest: /etc/apt/sources.list.d/ghostty.sources }
+
+- name: Install the latest Ghostty without downgrading a newer build
+  become: true
+  ansible.builtin.apt:
+    name: ghostty
+    state: latest  # noqa package-latest
+    update_cache: true
+    fail_on_autoremove: true
+  when: not ansible_check_mode
+  register: dot_ghostty_install
+
+- name: Verify the installed Ghostty release supports Herdr
+  ansible.builtin.command: /usr/bin/ghostty +version
+  changed_when: false
+  register: dot_ghostty_version
+  failed_when: >-
+    dot_ghostty_version.rc != 0 or
+    dot_ghostty_version.stdout.split()[1] is version('1.4.0', '<')
+  when: not ansible_check_mode
+
+- name: Preserve live terminals after upgrading Ghostty
+  ansible.builtin.debug:
+    msg: Close and reopen existing Ghostty windows when safe to load the new binary. Herdr sessions stay on the server.
+  when: dot_ghostty_install is changed
