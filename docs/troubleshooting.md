@@ -135,6 +135,16 @@ Both `application/x-rdp` and `application/x-remmina` should resolve to
 `io.github.doview.dotfiles.rdp.desktop`. Stock Remmina is a manual emergency
 backup only. Dotfiles does not require or reinstall it.
 
+If Chrome downloads the file but does not open it, use Ctrl+J to open the
+download manually. File associations alone cannot make Chrome start a client.
+Restore the trusted private policy from a configured computer's
+`/etc/opt/chrome/policies/managed/dotfiles-rdp-auto-open.json` to
+`~/.config/dotfiles/rdp-auto-open.json` (mode 0600), then run the RDP
+apply above with Ansible. Keep this file outside Git. The role accepts
+only `rdp` for a single exact HTTPS portal on port 443. Check
+`AutoOpenAllowedForURLs` and `AutoOpenFileTypes` at `chrome://policy`.
+Reload policies there if needed. Only new downloads trigger automatic opening.
+
 Only portal downloads with a gateway token use the temporary Work profile.
 For a manual launch use `reminenow --f5` with a fresh download.
 

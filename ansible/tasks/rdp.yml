@@ -37,3 +37,49 @@
   args:
     creates: /home/linuxbrew/.linuxbrew/opt/freerdp/lib/cmake/FreeRDP3
   when: "'rdp' in ansible_run_tags"
+
+- name: Read the private Chrome Work download policy on the controller
+  ansible.builtin.set_fact:
+    dot_rdp_policy: >-
+      {{ lookup('ansible.builtin.file', ansible_facts.user_dir ~ '/.config/dotfiles/rdp-auto-open.json',
+                errors='ignore') | default('{}', true) | from_json }}
+  no_log: true
+
+- name: Check the policy allows only RDP from one exact HTTPS portal
+  ansible.builtin.assert:
+    that:
+      - dot_rdp_policy is mapping
+      - dot_rdp_policy.keys() | sort == ['AutoOpenAllowedForURLs', 'AutoOpenFileTypes']
+      - dot_rdp_policy.AutoOpenFileTypes == ['rdp']
+      - dot_rdp_policy.AutoOpenAllowedForURLs | length == 1
+      - dot_rdp_policy.AutoOpenAllowedForURLs[0] is match('^https://[.][a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)+:443$')
+  when: dot_rdp_policy | length > 0
+  no_log: true
+
+- name: Ensure Chrome has a managed policy directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/opt/chrome/policies/managed
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: dot_rdp_policy | length > 0
+
+- name: Open Work RDP downloads automatically for the personal Chrome login
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/opt/chrome/policies/managed/dotfiles-rdp-auto-open.json
+    content: "{{ dot_rdp_policy | to_nice_json(indent=2, sort_keys=false) }}\n"
+    owner: root
+    group: "{{ ansible_facts.user_gid }}"
+    mode: "0640"
+  when: dot_rdp_policy | length > 0
+  no_log: true
+
+- name: Report missing private Work portal configuration
+  ansible.builtin.debug:
+    msg: >-
+      Chrome auto-open is not provisioned. Restore ~/.config/dotfiles/rdp-auto-open.json
+      from a trusted personal machine and rerun the rdp tag. Manual opening still works.
+  when: dot_rdp_policy | length == 0
