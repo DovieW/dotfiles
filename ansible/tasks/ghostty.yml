@@ -20,7 +20,6 @@
     update_cache: true
     fail_on_autoremove: true
   when: not ansible_check_mode
-  register: dot_ghostty_install
 
 - name: Verify the installed Ghostty release supports Herdr
   ansible.builtin.command: /usr/bin/ghostty +version
@@ -31,7 +30,18 @@
     dot_ghostty_version.stdout.split()[1] is version('1.4.0', '<')
   when: not ansible_check_mode
 
+- name: Check for running terminals with replaced code
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - "{{ dot_repo }}/scripts/audit-updated-processes.py"
+  changed_when: false
+  register: dot_ghostty_audit
+  when: not ansible_check_mode
+
 - name: Preserve live terminals after upgrading Ghostty
   ansible.builtin.debug:
     msg: Close and reopen existing Ghostty windows when safe to load the new binary. Herdr sessions stay on the server.
-  when: dot_ghostty_install is changed
+  when:
+    - not ansible_check_mode
+    - (dot_ghostty_audit.stdout | from_json).stale_processes | selectattr('program', 'equalto', 'ghostty') | list | length > 0
