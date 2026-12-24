@@ -44,4 +44,6 @@
     msg: Close and reopen existing Ghostty windows when safe to load the new binary. Herdr sessions stay on the server.
   when:
     - not ansible_check_mode
-    - (dot_ghostty_audit.stdout | from_json).stale_processes | selectattr('program', 'equalto', 'ghostty') | list | length > 0
+    - >-
+      (dot_ghostty_audit.stdout | from_json).stale_processes
+      | selectattr('program', 'equalto', 'ghostty') | list | length > 0
