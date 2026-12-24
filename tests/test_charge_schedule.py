@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import runpy
 import tempfile
@@ -28,6 +29,29 @@ class ChargeScheduleTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'overlap'):
                     edit(SimpleNamespace(index=1, days='0', start='07:55', ready='08:00', end='08:30'))
                 self.assertEqual(json.loads((folder / 'schedule.json').read_text())['full_charge_windows'], stored)
+
+    def test_status_files_survive_private_umask_and_upgrade(self):
+        reconcile = MODULE['reconcile']
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            paths = [folder / 'override.json', folder / 'schedule.json']
+            with patch.dict(reconcile.__globals__, STATE=folder,
+                            policy=lambda now: (80, 123, 'test'), apply=lambda percent: False):
+                reconcile()
+                self.assertFalse(any(path.exists() for path in paths))
+                previous = os.umask(0o077)
+                try:
+                    for path in paths:
+                        MODULE['write_json'](path, {'until': 123})
+                        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+                        path.chmod(0o600)
+                finally:
+                    os.umask(previous)
+                for _ in range(2):
+                    reconcile()
+                    for path in paths:
+                        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+                        self.assertEqual(json.loads(path.read_text()), {'until': 123})
 
     def test_daily_and_workday_windows(self):
         for stamp, expected, boundary in (

@@ -117,8 +117,20 @@ def apply(percent):
     return False
 
 
+def allow_status_reads(path):
+    # Only charge targets and times, like the 0644 device policy. The UI
+    # reads these as the desktop user, even when sudo uses umask 077.
+    if path.stat().st_mode & 0o7777 != 0o644:
+        path.chmod(0o644)
+
+
 def reconcile(trigger='resume_reconcile'):
     with lock():
+        # Repair state from earlier installations without renewing a hold.
+        for name in ('override.json', 'schedule.json'):
+            path = STATE / name
+            if path.is_file():
+                allow_status_reads(path)
         percent, deadline, reason = policy(dt.datetime.now())
         if apply(percent):
             notify('firmware_change', percent=percent, reason=reason, trigger=trigger, applied_at=time.time())
@@ -147,6 +159,7 @@ def watch():
 def write_json(path, value):
     temp = path.with_suffix('.tmp')
     temp.write_text(json.dumps(value) + '\n')
+    allow_status_reads(temp)
     temp.replace(path)
 
 

@@ -4432,6 +4432,7 @@ def _cmd_apply(args: argparse.Namespace) -> None:
         ansible_become_arguments()
         if (package_apply_selected and privileged_packages) or kde_system_apply_selected
         or wallet_pam_removal_selected
+        or (device_manifest.get("charge_schedule") and selected_tags & {"charge-controller", "charge-schedule"})
         or (codexbar_selected and run([*CODEXBAR_RELEASE, "--missing-runtime"], capture=True).stdout.strip())
         else []
     )

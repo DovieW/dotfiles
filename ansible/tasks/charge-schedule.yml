@@ -1,5 +1,6 @@
 ---
 - name: Create the device policy directory
+  tags: [charge-controller]
   become: true
   ansible.builtin.file:
     path: /etc/dotfiles
@@ -7,6 +8,7 @@
     mode: '0755'
 
 - name: Install the IdeaPad charge schedule
+  tags: [charge-controller]
   become: true
   ansible.builtin.copy:
     content: "{{ dot_device_manifest.charge_schedule | to_nice_json }}\n"
@@ -17,6 +19,7 @@
   register: dot_charge_policy
 
 - name: Install the charge scheduler and its resume hook
+  tags: [charge-controller]
   become: true
   ansible.builtin.copy:
     src: "{{ dot_repo }}/{{ item.src }}"
@@ -71,6 +74,7 @@
     validate: /usr/sbin/visudo -cf %s
 
 - name: Enable scheduled charging
+  tags: [charge-controller]
   become: true
   ansible.builtin.systemd_service:
     name: dot-charge.service
