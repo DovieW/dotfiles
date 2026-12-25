@@ -157,6 +157,7 @@ class SafetyController:
         self.button_events_before_sleep: dict[Path, int] = {}
         self.action_in_progress = False
         self.lock = threading.Lock()
+        self.warm_since = self.last_warm = None
         self.hot_since = None
         self.last_hot = None
         self.sensor_error = False
@@ -165,6 +166,23 @@ class SafetyController:
         self.sleep_start = None
         self.failures = None
 
+    def check_warmth(self, now: float, temp: int) -> None:
+        if (self.last_warm is None or now - self.last_warm > 15
+                or temp < 62_000 or self.sleeping or self.retry_at is not None):
+            self.warm_since = self.last_warm = None
+        if self.sleeping or self.retry_at is not None:
+            return
+        if self.warm_since is None:
+            if temp < 65_000:
+                return
+            self.warm_since = now
+            logging.info("closed lid: CPU %.1f C, starting two-minute sleep timer", temp / 1000)
+        self.last_warm = now
+        if now - self.warm_since >= 120 and temp < 100_000:
+            self.warm_since = self.last_warm = None
+            if lid_is_closed():
+                self.start_action("suspend", f"closed lid, sustained warmth ({temp / 1000:.1f} C)")
+
     def check_heat(self) -> bool:
         # Keep sampling even if logind announced sleep but entry stalled.
         try:
@@ -172,6 +190,7 @@ class SafetyController:
             closed = lid_is_closed()
             temp = package_temperature() if closed else 0
             self.sensor_error = False
+            self.check_warmth(now, temp)
             if temp < 100_000:
                 self.hot_since = self.last_hot = None
                 return True
@@ -187,6 +206,7 @@ class SafetyController:
                 if result.returncode:
                     logging.error("poweroff request failed: %s", result.stdout.strip())
         except Exception:
+            self.warm_since = self.last_warm = None
             self.hot_since = self.last_hot = None
             if not self.sensor_error:
                 logging.exception("closed-lid heat check failed")
@@ -198,6 +218,7 @@ class SafetyController:
         if not closed or restart_timeout:
             self.retry_at = None
             self.rapid_wakes = 0
+            self.warm_since = self.last_warm = None
             self.hot_since = self.last_hot = None
         if closed and restart_timeout:
             systemctl("stop", CLOSED_LID_TIMER)
@@ -262,6 +283,7 @@ class SafetyController:
 
     def prepare_for_sleep(self, sleeping: bool) -> None:
         self.sleeping = sleeping
+        self.warm_since = self.last_warm = None
         self.hot_since = self.last_hot = None
         if sleeping:
             self.failures = suspend_failures()
@@ -310,7 +332,7 @@ class SafetyController:
 def status(policy: dict[str, object]) -> int:
     closed = lid_is_closed()
     try:
-        print(f"cpu_package_c={package_temperature()/1000:.1f} closed_heat_limit=100C/60s")
+        print(f"cpu_package_c={package_temperature()/1000:.1f} closed_sleep=65C/120s reset_below=62C closed_heat_limit=100C/60s")
     except RuntimeError:
         print("cpu_package_c=unavailable")
     hibernate_timer = systemctl("is-active", HIBERNATE_TIMER)

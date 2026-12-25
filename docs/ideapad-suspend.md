@@ -45,3 +45,21 @@ low-battery sleep test. Check dot-charge export and the sleep journal for
 entry energy, wake sources, duration and AC status. Heavy load during the
 countdown or prolonged sleep can still exhaust the margin. The 15-hour
 hibernation timer cannot guarantee session recovery.
+
+## Transport and sustained warmth
+
+Use **Backpack Mode** in the application launcher to request sleep before
+packing. Confirm sleep before moving the laptop. If it wakes unexpectedly,
+shut down before packing. Keep it unplugged and ventilated. This one-shot
+action uses systemd like the existing sleep command and preserves normal
+closed-lid use at a desk. The searchable KDE launcher and existing safety
+service avoid another background process, dependency or proprietary tool.
+
+Two closed-lid sessions reached 74°C, including one with the discrete GPU
+suspended. The five-hour timer and emergency shutdown leave a gap. Start
+a two-minute timer at 65°C and reset below 62°C to tolerate small dips.
+Treat this as a local preference, not a chassis or battery safety rating.
+The controller cannot detect a bag. Heavy closed-lid desk use can also
+trigger sleep. Revisit after observing normal desk workloads. Retain the
+independent emergency path even if suspend stalls. Check the journal with
+`journalctl -u dot-sleep-safety`.

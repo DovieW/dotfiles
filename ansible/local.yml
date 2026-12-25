@@ -1097,8 +1097,9 @@
       loop:
         - /etc/dotfiles
         - /usr/local/libexec/dotfiles
+        - /usr/local/share/applications
       when: dot_device_manifest.sleep_safety is defined
-      tags: [config, power]
+      tags: [config, power, closed_heat]
 
     - name: Install the sleep-safety controller
       become: true
@@ -1107,7 +1108,16 @@
         dest: /usr/local/libexec/dotfiles/dot-sleep-safety
         mode: "0755"
       when: dot_device_manifest.sleep_safety is defined
-      tags: [config, power]
+      tags: [config, power, closed_heat]
+
+    - name: Install the one-shot Backpack Mode sleep launcher
+      become: true
+      ansible.builtin.copy:
+        src: "{{ dot_repo }}/config/power/dot-backpack.desktop"
+        dest: /usr/local/share/applications/dot-backpack.desktop
+        mode: "0644"
+      when: dot_device_manifest.sleep_safety is defined
+      tags: [config, power, closed_heat]
 
     - name: Install the device sleep-safety policy
       become: true
@@ -1188,7 +1198,7 @@
       when:
         - dot_device_manifest.sleep_safety is defined
         - not ansible_check_mode
-      tags: [config, power]
+      tags: [config, power, closed_heat]
 
     - name: Disable device sleep safety when it is not declared
       become: true
@@ -1212,6 +1222,7 @@
         - /etc/systemd/system/systemd-hibernate.service.d/60-dotfiles-safety.conf
         - /etc/dotfiles/sleep-safety.json
         - /etc/dotfiles/hibernate-state.json
+        - /usr/local/share/applications/dot-backpack.desktop
         - /usr/local/libexec/dotfiles/dot-sleep-safety
         - /usr/local/libexec/dotfiles/configure-hibernation
         - /etc/initramfs-tools/conf.d/dotfiles-resume

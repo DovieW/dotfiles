@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Backpack Mode
+Comment=Sleep now for transport. Confirm sleep before packing.
+Icon=system-suspend
+Exec=/usr/bin/systemctl suspend
+Terminal=false
+Categories=System;
+Keywords=Sleep;Suspend;Travel;Bag;
