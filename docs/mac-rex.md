@@ -5,7 +5,9 @@ Apply installs Rex 1.0.1 (build 2429) from the [stable feed](https://blob.superl
 when absent. It verifies the pinned SHA-256 and app signature, uses /Applications when
 writable or ~/Applications otherwise, and links the bundled CLI at `~/.local/bin/rex`.
 Existing installations stay in place. Use Rex for upgrades. The profile can start the
-background server to save [both hosts](../config/rex/mac-hosts.json). Open the GUI manually.
+background server to save [both logical hosts](../config/rex/mac-hosts.json).
+First configure the [private destinations](maintenance.md#private-destinations)
+for `desktop` and `laptop`. Open the GUI manually.
 
 ```sh
 python3 bin/dotfiles apply --profile mac-rex

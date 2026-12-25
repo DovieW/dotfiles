@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import signal
 import shlex
 import shutil
@@ -2713,8 +2714,18 @@ def dolphin_places_path() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "user-places.xbel"
 
 
+def workstation_endpoints() -> dict[str, dict[str, str]]:
+    try:
+        return runpy.run_path(str(ROOT / "scripts/workstation-endpoints.py"))["endpoints"]()
+    except ValueError as exc:
+        raise DotError(str(exc)) from exc
+
+
 def dolphin_network_places() -> list[dict[str, str]]:
-    return load_json(ROOT / "config/dolphin/network-places.json")
+    endpoints = workstation_endpoints()
+    templates = load_json(ROOT / "config/dolphin/network-places.json")
+    return [dict(row, url=row["url"].format(**endpoints[row["peer"]]))
+            for row in templates if row["peer"] in endpoints]
 
 
 def read_dolphin_places(content: bytes) -> minidom.Document:
@@ -2729,16 +2740,31 @@ def read_dolphin_places(content: bytes) -> minidom.Document:
 
 def configure_dolphin_network_places() -> int:
     """Merge network shortcuts without replacing KDE's per-user Places data."""
+    places = dolphin_network_places()
+    if not places:
+        return 0
     path = dolphin_places_path()
     original = path.read_bytes() if path.exists() else None
     document = read_dolphin_places(original if original is not None else b"<xbel/>")
     root = document.documentElement
     changed = False
-    for place in dolphin_network_places():
-        existing = next((node for node in root.childNodes
-                         if node.nodeType == node.ELEMENT_NODE
-                         and node.tagName == "bookmark"
-                         and node.getAttribute("href") == place["url"]), None)
+    for place in places:
+        managed = [node for node in root.childNodes
+                   if node.nodeType == node.ELEMENT_NODE and node.tagName == "bookmark"
+                   and any(item.firstChild and item.firstChild.nodeValue == place["id"]
+                           for item in node.getElementsByTagName("ID"))]
+        if len(managed) > 1:
+            raise DotError(f"Duplicate managed Dolphin ID {place['id']}. Review Places before applying.")
+        matches = [node for node in root.childNodes if node.nodeType == node.ELEMENT_NODE
+                   and node.tagName == "bookmark" and node.getAttribute("href") == place["url"]]
+        existing = next(iter(matches), None)
+        if managed:
+            if any(match is not managed[0] for match in matches):
+                raise DotError(f"A separate bookmark already uses the destination for {place['label']}.")
+            existing = managed[0]
+            if existing.getAttribute("href") != place["url"]:
+                existing.setAttribute("href", place["url"])
+                changed = True
         if existing is not None:
             # Keep user labels, icons and ordering; make the connection visible.
             for hidden in existing.getElementsByTagName("isHidden"):
@@ -2783,6 +2809,12 @@ def configure_dolphin_network_places() -> int:
 
 
 def dolphin_network_places_ok() -> bool:
+    try:
+        places = dolphin_network_places()
+    except DotError:
+        return False
+    if not places:
+        return True
     path = dolphin_places_path()
     if not path.is_file():
         return False
@@ -2797,7 +2829,7 @@ def dolphin_network_places_ok() -> bool:
         and not any(hidden.firstChild and hidden.firstChild.nodeValue == "true"
                     for hidden in node.getElementsByTagName("isHidden"))
     }
-    return all(place["url"] in visible_urls for place in dolphin_network_places())
+    return all(place["url"] in visible_urls for place in places)
 
 
 def configure_repository_hooks() -> int:

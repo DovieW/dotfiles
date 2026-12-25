@@ -21,7 +21,10 @@ class DolphinPlacesTests(unittest.TestCase):
         self.path.parent.mkdir()
         self.backup = mock.Mock(return_value="test-backup")
         self.configure = self.module["configure_dolphin_network_places"]
+        self.endpoints = {"desktop": {"host": "desktop.example.ts.net", "user": "test"},
+                          "nas": {"host": "nas.example.ts.net"}}
         patch = mock.patch.dict(self.configure.__globals__, {
+            "workstation_endpoints": lambda: self.endpoints,
             "dolphin_places_path": lambda: self.path,
             "backup_paths": self.backup,
         })
@@ -40,11 +43,40 @@ class DolphinPlacesTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), content)
         self.backup.assert_called_once_with([self.path])
 
+    def test_change_only_managed_destinations_and_keep_custom_labels(self):
+        self.apply()
+        self.path.write_text(self.path.read_text().replace("Desktop (SSH)", "Private PC"))
+        self.endpoints["desktop"]["host"] = "new.example.ts.net"
+        self.assertFalse(self.module["dolphin_network_places_ok"]())
+        self.assertEqual(self.apply(), 1)
+        data = self.path.read_text()
+        self.assertIn("sftp://test@new.example.ts.net/home/test/", data)
+        self.assertEqual(data.count("dotfiles-network-desktop"), 1)
+        self.assertNotIn("desktop.example.ts.net", data)
+        self.assertIn("Private PC", data)
+        self.assertEqual(self.apply(), 0)
+
+    def test_destination_conflict_keeps_both_originals(self):
+        self.apply()
+        self.endpoints["desktop"]["host"] = "new.example.ts.net"
+        extra = '<bookmark href="sftp://test@new.example.ts.net/home/test/"><title>Mine</title></bookmark>'
+        original = self.path.read_text().replace("</xbel>", extra + "</xbel>")
+        self.path.write_text(original)
+        with self.assertRaises(self.module["DotError"]):
+            self.apply()
+        self.assertEqual(self.path.read_text(), original)
+
+    def test_private_endpoints_are_optional(self):
+        self.endpoints.clear()
+        self.assertEqual(self.apply(), 0)
+        self.assertFalse(self.path.exists())
+        self.assertTrue(self.module["dolphin_network_places_ok"]())
+
     def test_preserve_existing_bookmarks_metadata_and_comments(self):
         self.path.write_text('''<?xml version="1.0"?><!DOCTYPE xbel>
 <xbel xmlns:custom="urn:custom"><!--keep--><info><custom:data value="abc"/></info>
 <bookmark href="file:///home/dovie"><title>Home</title></bookmark>
-<bookmark href="smb://truenas-scale/"><title>My NAS</title><info>
+<bookmark href="smb://nas.example.ts.net/"><title>My NAS</title><info>
 <metadata owner="http://www.kde.org"><isHidden>true</isHidden><ID>existing</ID></metadata>
 </info></bookmark></xbel>''')
         self.assertEqual(self.apply(), 1)

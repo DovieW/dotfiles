@@ -111,6 +111,7 @@ class RexInstallTest(unittest.TestCase):
     def test_check_rejects_cli_only(self):
         sync = self.module["sync"]
         with patch.dict(sync.__globals__, ensure_rex=lambda check: "rex",
+                        desired_hosts=lambda: {"Desktop": "ssh://test@pc.example.ts.net"},
                         directory=lambda: {"records": []}), patch("subprocess.run") as run:
             with self.assertRaisesRegex(SystemExit, "Missing Rex.app"):
                 sync(True)

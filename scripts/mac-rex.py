@@ -5,6 +5,7 @@ import os
 import json
 from pathlib import Path
 import plistlib
+import runpy
 import subprocess
 import tempfile
 import uuid
@@ -130,9 +131,18 @@ def save_app(doc, pending, rows):
     subprocess.run(["/usr/bin/defaults", "write", DOMAIN, KEY, "-data", data], check=True)
 
 
+def desired_hosts():
+    try:
+        peers = runpy.run_path(str(Path(__file__).with_name("workstation-endpoints.py")))["endpoints"]()
+        return {label: "ssh://{user}@{host}".format(**peers[alias])
+                for label, alias in json.loads(CONFIG.read_text()).items()}
+    except (KeyError, ValueError) as exc:
+        raise SystemExit("Configure desktop and laptop in homelab or private dotfiles/endpoints.json first.") from exc
+
+
 def sync(check):
+    desired = desired_hosts()
     rex = ensure_rex(check)
-    desired = json.loads(CONFIG.read_text())
     doc = directory()
     pending = missing_app(desired, doc)
     if pending:

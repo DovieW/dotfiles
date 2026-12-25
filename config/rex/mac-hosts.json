@@ -1,4 +1,4 @@
 {
-  "Desktop": "ssh://dovie@dovie-desktop-linux.barn-chameleon.ts.net",
-  "IdeaPad": "ssh://dovie@dovie-ideapad-linux.barn-chameleon.ts.net"
+  "Desktop": "desktop",
+  "IdeaPad": "laptop"
 }

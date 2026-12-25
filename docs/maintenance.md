@@ -40,12 +40,12 @@ File-manager packages install without APT's optional recommended packages,
 keeping Nautilus's recommendations from pulling in another desktop and login
 manager on Kubuntu.
 
-Both Kubuntu profiles also merge **NAS** (`smb://truenas-scale/`) and
-**Desktop (SSH)** (`sftp://dovie@dovie-desktop-linux/home/dovie/`) into Dolphin's
-Places sidebar. The NAS entry lists its SMB shares; the desktop entry browses
-Dovie's home over SFTP. Connections open on demand and use normal Dolphin/KDE
-Wallet SMB authentication or the existing Bitwarden SSH agent. No credentials
-are stored in the tracked connection definitions.
+Both Kubuntu profiles merge **NAS** and **Desktop (SSH)** into Dolphin's
+Places sidebar when the corresponding [private destinations](#private-destinations)
+are configured. The NAS entry lists SMB shares. The desktop entry browses
+the user's home over SFTP. Connections open on demand using KDE Wallet or
+the existing SSH agent. A changed destination updates only the bookmark
+with the matching managed ID. Personal bookmarks stay in place.
 
 Full, KDE, config, and targeted file-manager applies back up and merge the
 Places file, preserving existing bookmarks, labels, icons, and ordering.
@@ -356,9 +356,8 @@ dotfiles apply --profile kubuntu-laptop --tags packages,herdr
 ```
 
 For local and remote Codex work in the same window, each workstation saves the
-other as a Herdr SSH machine. Use normal OpenSSH over Tailscale; verify
-`ssh dovie@dovie-desktop-linux` from the laptop and
-`ssh dovie@dovie-ideapad-linux` from the desktop first. Both hosts need a compatible
+other as a Herdr SSH machine. Verify normal OpenSSH access over Tailscale
+with the full destination from the private registry. Both hosts need a compatible
 Herdr installation. Apply the appropriate profile on each computer:
 
 ```bash
@@ -1027,3 +1026,26 @@ exclude arguments, prompt answers, raw console output and task results.
 Keep the latest 30 runs, with a 1 MiB limit per run. A missing finish event
 can indicate an active or interrupted command. Revisit the categories when
 a new failure cannot be diagnosed from its task location and reason.
+
+## Private destinations
+
+Dolphin Places, the default KRdp shortcut and Mac Rex setup use the local
+`homelab hosts --json` interface. No cloud login is needed. Standalone users
+can supply `$XDG_CONFIG_HOME/dotfiles/endpoints.json` (by default
+`~/.config/dotfiles/endpoints.json`) with their own user and full MagicDNS
+names. An explicit file takes precedence and is never merged with inventory.
+Use mode 0600 and keep credentials out.
+
+```json
+{
+  "desktop": {"ansible_user": "alice", "ansible_host": "desktop.example.ts.net"},
+  "laptop": {"ansible_user": "alice", "ansible_host": "laptop.example.ts.net"},
+  "nas": {"ansible_host": "nas.example.ts.net"}
+}
+```
+
+Without destinations the general profile skips private bookmarks. KRdp
+accepts an explicit host. Mac Rex requires both computers and stops on a
+saved name conflict. Verify SSH host keys on a replacement before use.
+After a change reapply the file-manager configuration, check both Places
+and confirm the saved NoMachine recovery connection separately.

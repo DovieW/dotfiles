@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-host="${1:-dovie-desktop-linux}"
-user="${DOT_KRDP_USER:-dovie}"
+host="${1:-}"
+default_user="${USER:-$(id -un)}"
+if [[ -z "$host" ]]; then
+  root="$(dirname "$(readlink -f "$0")")/../.."
+  if ! endpoint="$(/usr/bin/python3 "$root/scripts/workstation-endpoints.py")"; then
+    if command -v kdialog >/dev/null 2>&1; then
+      kdialog --error "Configure Desktop in homelab or your private dotfiles/endpoints.json file."
+    fi
+    exit 1
+  fi
+  read -r default_user host <<<"$endpoint"
+fi
+user="${DOT_KRDP_USER:-$default_user}"
 if ! command -v kdialog >/dev/null 2>&1; then
   echo "KRdp requires kdialog for its private password prompt." >&2
   exit 1
@@ -41,7 +52,7 @@ client=""
 for candidate in \
   "${HOMEBREW_PREFIX:-/home/linuxbrew/.linuxbrew}/bin/xfreerdp" \
   /home/linuxbrew/.linuxbrew/bin/xfreerdp; do
-  if [[ -x "$candidate" ]] && "$candidate" /buildconfig 2>&1 | grep -q 'WITH_GFX_H264=ON'; then
+  if [[ -x "$candidate" ]] && "$candidate" /buildconfig 2>&1 | grep 'WITH_GFX_H264=ON' >/dev/null; then
     client="$candidate"
     break
   fi
@@ -52,7 +63,7 @@ if [[ -z "$client" ]]; then
   exit 1
 fi
 
-ssh_options=(-T -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2)
+ssh_options=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2)
 if ! ssh "${ssh_options[@]}" "${user}@${host}" true; then
   kdialog --error "Could not reach ${host} through key-only SSH. Check its Tailscale and SSH connection."
   exit 1
@@ -68,7 +79,7 @@ if ! ssh "${ssh_options[@]}" "${user}@${host}" \
   fi
   recovery_session="${DOT_KRDP_RECOVERY_SESSION:-$HOME/Documents/NoMachine/desktop.nxs}"
   recovery_client="${DOT_KRDP_RECOVERY_CLIENT:-$HOME/.local/bin/nomachine-client}"
-  if [[ ( "$host" == dovie-desktop-linux || -n "${DOT_KRDP_RECOVERY_SESSION:-}" ) \
+  if [[ ( -z "${1:-}" || -n "${DOT_KRDP_RECOVERY_SESSION:-}" ) \
       && -f "$recovery_session" && -x "$recovery_client" ]]; then
     kdialog --msgbox "${host} is at its login screen. NoMachine will open so you can sign in to Plasma with your normal password. Close NoMachine after login to continue with KRdp."
     "$recovery_client" --session "$recovery_session" || exit 1

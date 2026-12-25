@@ -1,4 +1,4 @@
 [
-  {"id": "dotfiles-network-nas", "label": "NAS", "url": "smb://truenas-scale/"},
-  {"id": "dotfiles-network-desktop", "label": "Desktop (SSH)", "url": "sftp://dovie@dovie-desktop-linux/home/dovie/"}
+  {"id": "dotfiles-network-nas", "label": "NAS", "peer": "nas", "url": "smb://{host}/"},
+  {"id": "dotfiles-network-desktop", "label": "Desktop (SSH)", "peer": "desktop", "url": "sftp://{user}@{host}/home/{user}/"}
 ]
