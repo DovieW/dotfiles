@@ -485,6 +485,47 @@ def capture_inventory_command(command: list[str]) -> str:
     return output if output else f"exit {proc.returncode}; no output"
 
 
+def wired_inventory(net: Path = Path("/sys/class/net")) -> list[dict[str, str]]:
+    """Only physical Ethernet interfaces belong in the wake-up record."""
+    records = []
+    for nic in sorted(net.glob("*")):
+        if not (nic / "device").exists() or (nic / "wireless").exists() or (nic / "phy80211").exists():
+            continue
+        try:
+            if (nic / "type").read_text().strip() != "1":
+                continue
+            mac = (nic / "address").read_text().strip()
+            state = (nic / "operstate").read_text().strip()
+            original = (nic / "addr_assign_type").read_text().strip() == "0"
+        except OSError:
+            continue
+        record = {"interface": nic.name, "mac": mac, "link": state,
+                  "permanent_mac": mac if original else "unknown", "wake_on_lan": "unknown"}
+        if command_exists("ethtool"):
+            info = capture_inventory_command(["ethtool", nic.name])
+            mode = re.search(r"^\s*Wake-on: ([a-z]+)", info, re.MULTILINE)
+            if mode:
+                record["wake_on_lan"] = mode.group(1)
+            address = capture_inventory_command(["ethtool", "-P", nic.name])
+            match = re.search(r"Permanent address: ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", address, re.I)
+            if match and match[1] != "00:00:00:00:00:00":
+                record["permanent_mac"] = match[1]
+        records.append(record)
+    return records
+
+
+def save_wake_inventory() -> None:
+    path = STATE_DIR / "wake-inventory.json"
+    records = wired_inventory()
+    if not records:
+        print("No wired adapter found. Verify remote recovery before leaving.")
+        return
+    data = {"hostname": socket.gethostname(), "wired": records,
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+    atomic_text(path, json.dumps(data, indent=2) + "\n", 0o600)
+    print(f"Save {path} off this computer and test remote wake before leaving.")
+
+
 def machine_inventory(profile: str, device: str) -> dict[str, Any]:
     dmi = {}
     for name in ("sys_vendor", "product_name", "product_version"):
@@ -514,6 +555,7 @@ def machine_inventory(profile: str, device: str) -> dict[str, Any]:
         "architecture": platform.machine(),
         "os_release": {key: os_release.get(key, "") for key in ("ID", "VERSION_ID", "PRETTY_NAME")},
         "dmi": dmi,
+        "wired": wired_inventory(),
         "cpu": capture_inventory_command(["lscpu"]),
         "pci": capture_inventory_command(["lspci", "-nnk"]),
         "usb": capture_inventory_command(["lsusb"]),
@@ -1108,7 +1150,10 @@ def ansible_become_arguments() -> list[str]:
     )
     if _CODEX_ADMIN_PASSWORD is not None:
         return become_method
-    passwordless = run(["sudo", "-n", "true"], check=False, capture=True)
+    # A terminal timestamp from package installation may be unavailable to
+    # Ansible's worker. Ignore cached authentication for this probe only.
+    probe = ["sudo", "-k", "-n", "true"] if become_method else ["sudo", "-n", "true"]
+    passwordless = run(probe, check=False, capture=True)
     if passwordless.returncode == 0:
         return become_method
     if gui_admin_authentication():
@@ -4379,6 +4424,7 @@ def _cmd_apply(args: argparse.Namespace) -> None:
             "packages",
             "ghostty",
             "file-manager",
+            "jetkvm",
             "docker",
             "gpu",
             "gestures",
@@ -4526,6 +4572,31 @@ def finish_dotboot(profile: str) -> None:
         marker.touch(mode=0o600)
 
 
+DESKTOP_SLEEP_TARGETS = (
+    "sleep.target", "suspend.target", "hibernate.target",
+    "hybrid-sleep.target", "suspend-then-hibernate.target",
+)
+
+
+def desktop_sleep_disabled() -> bool:
+    # Require both persistence across boot and the running manager's view.
+    if not all((Path("/etc/systemd/system") / name).resolve() == Path("/dev/null")
+               for name in DESKTOP_SLEEP_TARGETS):
+        return False
+    result = run(["systemctl", "show", "--property=LoadState", "--value",
+                  *DESKTOP_SLEEP_TARGETS], check=False, capture=True)
+    return result.returncode == 0 and result.stdout.split() == ["masked"] * len(DESKTOP_SLEEP_TARGETS)
+
+
+def protect_desktop_access(profile_name: str) -> None:
+    if profile_name != "kubuntu-desktop" or desktop_sleep_disabled():
+        return
+    print("Disabling system sleep to keep the desktop reachable.")
+    run(["sudo", "systemctl", "mask", *DESKTOP_SLEEP_TARGETS])
+    if not desktop_sleep_disabled():
+        raise DotError("Desktop sleep protection could not be verified. Stay at the computer.")
+
+
 def cmd_bootstrap(args: argparse.Namespace) -> None:
     profile = load_profile(args.profile)
     if profile.get("features", {}).get("mac_rex"):
@@ -4545,6 +4616,10 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
         require_commands(["pkg"], "Run: pkg install git openssh python nodejs-lts zsh")
     else:
         require_commands(["git", "python3"], "Install Git and Python 3 with the system package manager.")
+    # Check every run, including resumes from older installation media.
+    if profile["name"] in {"kubuntu-desktop", "kubuntu-laptop"}:
+        save_wake_inventory()
+    protect_desktop_access(profile["name"])
     state_path = STATE_DIR / "bootstrap" / f"{profile['name']}.json"
     state = load_json(state_path) if state_path.exists() else {
         "schema_version": 1,
@@ -4638,7 +4713,7 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
             cmd_apply(
                 argparse.Namespace(
                     profile=args.profile,
-                    tags="tailscale",
+                    tags="tailscale,jetkvm",
                     skip_tags=None,
                     check=False,
                     direct=False,
@@ -4697,7 +4772,7 @@ def cmd_bootstrap(args: argparse.Namespace) -> None:
     if not args.skip_secrets:
         def authenticate() -> None:
             if profile["name"] in {"kubuntu-laptop", "kubuntu-desktop"}:
-                require_unlocked_desktop_wallet()
+                require_unlocked_desktop_wallet(for_setup=True)
                 for executable in ("google-chrome-stable", "bitwarden"):
                     path = shutil.which(executable)
                     if path:
@@ -5173,10 +5248,31 @@ def desktop_wallet_status() -> tuple[int, str]:
     return status, result.stdout.strip() or "Desktop wallet status unavailable."
 
 
-def require_unlocked_desktop_wallet() -> None:
+def require_unlocked_desktop_wallet(*, for_setup: bool = False) -> None:
     status, detail = desktop_wallet_status()
-    if status == 1:
+    if status != 1:
+        return
+    if not (for_setup and sys.stdin.isatty() and
+            (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))):
         raise DotError(detail)
+
+    print("Unlock kdewallet in KWalletManager. Setup will continue automatically.", flush=True)
+    manager = shutil.which("kwalletmanager5") or shutil.which("kwalletmanager")
+    if manager:
+        try:
+            subprocess.Popen(
+                [manager], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+        except OSError:
+            print("Open KWalletManager from the application menu.", flush=True)
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        time.sleep(2)
+        status, detail = desktop_wallet_status()
+        if status == 0:
+            return
+    raise DotError(f"Timed out waiting for wallet unlock. {detail}")
 
 
 def github_auth_state() -> tuple[bool, set[str]]:
@@ -12953,6 +13049,12 @@ def cmd_doctor(args: argparse.Namespace) -> None:
                 "active"
                 if plasma_session_active
                 else "plasma-plasmashell.service is not active",
+            )
+        if profile["name"] == "kubuntu-desktop":
+            failures += not doctor_check(
+                "persistent desktop sleep protection",
+                desktop_sleep_disabled(),
+                "verify with systemctl or reapply the desktop power settings",
             )
         powerdevil_matches = kde_preferences_match(".config/powerdevilrc")
         failures += not doctor_check(

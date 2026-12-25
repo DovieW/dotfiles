@@ -100,6 +100,32 @@ class DesktopWalletTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["timeout"], 15)
         self.assertEqual(run.call_args.args[0][:3], ["gh", "auth", "status"])
 
+    def test_setup_waits_for_confirmed_unlock_and_opens_manager_once(self):
+        check = DOT["require_unlocked_desktop_wallet"]
+        status = mock.Mock(side_effect=[(1, "locked"), (2, "unknown"), (0, "open")])
+        with mock.patch.dict(check.__globals__, {"desktop_wallet_status": status}), \
+                mock.patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-0"}), \
+                mock.patch("sys.stdin.isatty", return_value=True), \
+                mock.patch("shutil.which", return_value="/usr/bin/kwalletmanager5"), \
+                mock.patch("subprocess.Popen") as launch, mock.patch("time.sleep"):
+            check(for_setup=True)
+        launch.assert_called_once()
+        self.assertEqual(status.call_count, 3)
+
+    def test_setup_wallet_timeout_and_noninteractive_failure(self):
+        check = DOT["require_unlocked_desktop_wallet"]
+        status = mock.Mock(return_value=(1, "locked"))
+        for interactive in (False, True):
+            with mock.patch.dict(check.__globals__, {"desktop_wallet_status": status}), \
+                    mock.patch.dict("os.environ", {"DISPLAY": ":0"}), \
+                    mock.patch("sys.stdin.isatty", return_value=interactive), \
+                    mock.patch("shutil.which", return_value=None), \
+                    mock.patch("time.monotonic", side_effect=[0, 601]), \
+                    mock.patch("subprocess.Popen") as launch, \
+                    self.assertRaisesRegex(DOT["DotError"], "Timed out" if interactive else "locked"):
+                check(for_setup=True)
+            launch.assert_not_called()
+
     def test_locked_wallet_stops_secret_sync_before_authorization(self):
         function = DOT["cmd_secrets_sync"]
         authorize = mock.Mock()

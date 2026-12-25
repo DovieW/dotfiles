@@ -88,6 +88,9 @@ flowchart LR
 
 ## Quick start
 
+Starting with a blank drive? Follow [Kubuntu from scratch](docs/kubuntu-from-scratch.md)
+for installer media, disk selection, first login and recovery.
+
 ### Bootstrap USB
 
 Build a cross-platform first-login USB only from a clean commit that has been
@@ -122,7 +125,7 @@ git clone https://github.com/DovieW/dotfiles ~/repos/dotfiles
 ~/repos/dotfiles/bin/dotfiles bootstrap --profile kubuntu-laptop
 ```
 
-Replace `kubuntu-laptop` with `wsl-personal` or `wsl-work` where appropriate.
+For desktops use `kubuntu-desktop`. For WSL use `wsl-personal` or `wsl-work`.
 Bootstrap checks prerequisites, establishes the device identity, prepares
 credentials, and applies the selected profile. It links the canonical CLI to
 `~/.local/bin/dotfiles`, so every later command is simply:

@@ -64,7 +64,7 @@ fi
 
 eval "$("$brew_bin" shellenv)"
 brew update
-brew install ansible bitwarden-cli gh jq
+HOMEBREW_NO_ASK=1 brew install ansible bitwarden-cli gh jq
 
 if [[ "$profile" == kubuntu-laptop || "$profile" == kubuntu-desktop ]]; then
   bitwarden_deb="$("$root/scripts/fetch-external-deb" bitwarden)"

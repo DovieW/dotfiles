@@ -267,6 +267,23 @@ class DotCliTests(unittest.TestCase):
                 prompt.assert_called_once()
                 runner.assert_called_once_with(["-k", "-v"])
 
+    def test_sudo_rs_cached_terminal_does_not_suppress_worker_prompt(self):
+        function = runpy.run_path(str(DOT))["ansible_become_arguments"]
+        for passwordless in (False, True):
+            def probe(command, **kwargs):
+                self.assertEqual(command, ["sudo", "-k", "-n", "true"])
+                return subprocess.CompletedProcess(command, 0 if passwordless else 1)
+
+            with mock.patch.dict(function.__globals__, {
+                "_CODEX_ADMIN_PASSWORD": None, "run": probe,
+                "require_commands": lambda *a: None, "gui_admin_authentication": lambda: False,
+            }), mock.patch("os.geteuid", return_value=1000), \
+                 mock.patch("shutil.which", return_value="/usr/lib/cargo/bin/sudo"), \
+                 mock.patch("sys.stdin.isatty", return_value=True):
+                args = function()
+                self.assertEqual("--ask-become-pass" in args, not passwordless)
+                self.assertIn("sudo_rs", args)
+
     def test_supplied_admin_does_not_depend_on_sudo_cache(self):
         function = runpy.run_path(str(DOT))["ansible_become_arguments"]
         with mock.patch.dict(function.__globals__, {
@@ -909,7 +926,11 @@ class DotCliTests(unittest.TestCase):
         windows = json.loads((ROOT / "profiles/windows-host.yml").read_text())
         self.assertTrue(kubuntu["features"]["google_chrome"])
         self.assertIn("EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796", script)
-        self.assertIn("brew install ansible bitwarden-cli gh jq", script)
+        self.assertIn("HOMEBREW_NO_ASK=1 brew install ansible bitwarden-cli gh jq", script)
+        playbook = (ROOT / "ansible/local.yml").read_text()
+        for action in ("install", "upgrade"):
+            task = playbook.split('argv: [brew, ' + action + ', "{{ item }}"]', 1)[1].split("changed_when:", 1)[0]
+            self.assertIn('HOMEBREW_NO_ASK: "1"', task)
         self.assertIn("EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796", role)
         self.assertGreaterEqual(role.count("check_mode: false"), 2)
         self.assertIn("Signed-By: /usr/share/keyrings/google-chrome.gpg", source)

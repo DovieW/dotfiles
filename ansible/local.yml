@@ -31,6 +31,27 @@
       when: dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]
       tags: [config, scanncut]
 
+    - name: Keep desktops reachable during provisioning and after reboot
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        masked: true
+      loop:
+        - sleep.target
+        - suspend.target
+        - hibernate.target
+        - hybrid-sleep.target
+        - suspend-then-hibernate.target
+      when: dot_profile == "kubuntu-desktop"
+      tags: [config, power, tailscale, desktop-awake]
+
+    - name: Detect JetKVM OS Services on Kubuntu
+      ansible.builtin.import_tasks: tasks/jetkvm.yml
+      when:
+        - dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]
+        - ansible_facts.architecture == "x86_64"
+      tags: [packages, jetkvm]
+
     - name: Configure storage pressure cleanup
       ansible.builtin.import_tasks: tasks/storage-cleanup.yml
       when: dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]
@@ -508,6 +529,8 @@
     - name: Install missing Homebrew formulae
       ansible.builtin.command:
         argv: [brew, install, "{{ item }}"]
+      environment:
+        HOMEBREW_NO_ASK: "1"
       changed_when: true
       loop: "{{ dot_profile_data.packages.brew | default([]) }}"
       when:
@@ -526,6 +549,7 @@
       ansible.builtin.command:
         argv: [brew, upgrade, "{{ item }}"]
       environment:
+        HOMEBREW_NO_ASK: "1"
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
       changed_when: true
       loop: "{{ dot_profile_data.packages.brew | default([]) }}"

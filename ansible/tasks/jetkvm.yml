@@ -1,0 +1,73 @@
+---
+# Match the interface from the upstream USB rule, independent of vendor ID.
+- name: Detect a connected IP-KVM OS Services interface
+  ansible.builtin.shell: |
+    for interface in /sys/bus/usb/devices/*:*/modalias; do
+      [ -r "$interface" ] || continue
+      if grep -qi 'icffisc4aip01' "$interface"; then
+        echo present
+        break
+      fi
+    done
+  register: dot_ipkvm_usb
+  changed_when: false
+  check_mode: false
+
+# Install once. Paired devices deliver subsequent updates over USB.
+- name: Check for the installed IP-KVM application
+  ansible.builtin.stat:
+    path: "{{ ansible_facts.user_dir }}/.local/share/ipkvm-os-services/app/AppRun"
+  register: dot_ipkvm_app
+  when: dot_ipkvm_usb.stdout == "present"
+
+- name: Prepare a new graphical JetKVM installation
+  when:
+    - dot_ipkvm_usb.stdout == "present"
+    - not dot_ipkvm_app.stat.exists
+  block:
+    - name: Install Linux capture libraries and permission dialogs
+      become: true
+      ansible.builtin.apt:
+        name: [fuse3, libva2, libva-drm2, libegl1, libgles2, zenity]
+        state: present
+
+    - name: Create private JetKVM download directory
+      ansible.builtin.file:
+        path: "{{ ansible_facts.user_dir }}/.cache/jetkvm-os-services"
+        state: directory
+        mode: "0700"
+
+    - name: Download the verified Linux installer
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/jetkvm/os-services/releases/download/v0.4.7/IP-KVM-OS-Services_0.4.7_linux-x86_64.AppImage
+        checksum: sha256:b802b7d971639b17224096c27124fce4b78e7d38bacb0fdf38be93fd41642abf
+        dest: "{{ ansible_facts.user_dir }}/.cache/jetkvm-os-services/IP-KVM-OS-Services_0.4.7_linux-x86_64.AppImage"
+        mode: "0700"
+      when: not ansible_check_mode
+
+    # Query only. Changing the state of the user target would start a session.
+    - name: Check for a graphical session  # noqa command-instead-of-module
+      ansible.builtin.command: systemctl --user is-active graphical-session.target
+      register: dot_ipkvm_session
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install OS Services in the signed-in user's session
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --user
+          - --wait
+          - --collect
+          - "{{ ansible_facts.user_dir }}/.cache/jetkvm-os-services/IP-KVM-OS-Services_0.4.7_linux-x86_64.AppImage"
+        creates: "{{ ansible_facts.user_dir }}/.local/share/ipkvm-os-services/app/AppRun"
+      when: dot_ipkvm_session.rc == 0 and not ansible_check_mode
+
+    - name: Explain remaining JetKVM enrollment
+      ansible.builtin.debug:
+        msg: >-
+          If no desktop is active, sign in to Plasma and rerun the jetkvm tag.
+          Enable OS Services in JetKVM, approve USB and capture permissions,
+          compare the fingerprint before pairing and sign in again for video.
