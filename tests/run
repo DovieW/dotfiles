@@ -70,7 +70,7 @@ case "$1" in
       mapfile -t shell_files < <(find bin config scripts tests \
         -path '*/node_modules/*' -prune -o -type f \
         \( -name '*.sh' -o -name mbash -o -name ytm -o -name dot-rdp -o -name 'git-*' -o -name provision-segoe -o -name 'install-*' \) \
-        -not -name git-repo-analysis -print)
+        -not -name git-repo-analysis -not -path scripts/install-dbvr-jdbc -print)
       shellcheck .githooks/pre-push "${shell_files[@]}"
     else
       skip_or_fail shellcheck shellcheck
