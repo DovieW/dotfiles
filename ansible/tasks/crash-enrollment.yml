@@ -1,0 +1,19 @@
+---
+- name: Verify both pins and the local observer identity before making changes
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ dot_repo }}/scripts/crash-enrollment.py"
+      - "{{ 'pending' if crash_pair_only | default(false) | bool else 'active' }}"
+      - --json
+  register: crash_enrollment
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Install the verified diagnostics pair
+  ansible.builtin.include_tasks: crash-peer.yml
+  vars:
+    crash_local: "{{ (crash_enrollment.stdout | from_json).local }}"
+    crash_peer: "{{ (crash_enrollment.stdout | from_json).peer }}"

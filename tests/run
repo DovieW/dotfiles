@@ -85,6 +85,7 @@ case "$1" in
     ;;
   ansible)
     if command -v ansible-playbook >/dev/null 2>&1; then
+      ansible-playbook -i ansible/inventory.ini ansible/crash-pair.yml --syntax-check
       ansible-playbook -i ansible/inventory.ini ansible/local.yml --syntax-check \
         -e dot_profile=kubuntu-laptop \
         -e '{"dot_profile_data":{"schema_version":1,"name":"kubuntu-laptop","packages":{},"features":{}}}'
@@ -94,7 +95,7 @@ case "$1" in
     ;;
   ansible-lint)
     if command -v ansible-lint >/dev/null 2>&1; then
-      ansible-lint --offline ansible/local.yml
+      ansible-lint --offline ansible/local.yml ansible/crash-pair.yml
     else
       skip_or_fail ansible-lint "Ansible lint"
     fi

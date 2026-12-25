@@ -1,0 +1,18 @@
+---
+- name: Apply a reviewed crash observer pairing without changing boot policy
+  hosts: local
+  gather_facts: true
+  vars:
+    dot_repo: "{{ playbook_dir | dirname }}"
+    crash_pair_only: true
+  tasks:
+    - name: Check and install the pending observer pair
+      ansible.builtin.include_tasks: tasks/crash-enrollment.yml
+
+    - name: Remember the pair for future diagnostics runs after successful installation
+      ansible.builtin.copy:
+        content: "{{ crash_enrollment.stdout | from_json | to_nice_json }}\n"
+        dest: "{{ ansible_facts.user_dir }}/.config/dotfiles/crash-peers.json"
+        mode: '0600'
+      no_log: true
+      when: not ansible_check_mode

@@ -119,7 +119,7 @@ warnings, or high I/O PSI alone does not establish a root cause.
 
 ## Hard lockups and peer observation
 
-On the paired IdeaPad and desktop, `dot-hardlockup-dump.service` enables
+On machines with an explicit dump policy, `dot-hardlockup-dump.service` enables
 `kernel.hardlockup_panic=1` when the NMI watchdog and crash kernel are both
 available. A detected hard CPU lockup can end the current session and run
 kdump. A display stall or a firmware lockup may produce no watchdog event.
@@ -151,16 +151,46 @@ observing machine. These checks need an awake observer and a working network
 path to obtain a snapshot. A dump can still be written locally if the watchdog
 detects a hard lockup while the peer is unavailable.
 
-The tracked `config/diagnostics/crash-peers.json` contains the paired hosts,
-pinned host keys, and enrolled observer public keys. The corresponding private
-key stays on its own machine under `~/.local/state/dotfiles/crash-peer/`.
-The managed SSH entry confines the peer key to its Tailscale address and to
-status streaming, home-network summaries or the rate-limited snapshot. Re-enroll keys in the manifest
-after a reinstall or host key change. Apply the `diagnostics` tag on both hosts.
-To suspend this policy on a paired host, disable and stop
-`dot-crash-peer.service` and `dot-hardlockup-dump.service`. To revoke a peer,
-remove its `dot-crash-peer-managed` entry from the receiving host's
-`~/.ssh/authorized_keys` and update the pairing manifest.
+### Pair the two observers
+
+Pairing is optional. Replacing a computer changes its SSH host and observer
+keys. Keeping pins in a public checkout left one observer contacting a retired
+machine after a rebuild. Keep the reviewed pair local and use the existing
+OpenSSH and Ansible tools. This adds a one-time check on each computer and
+keeps recovery possible without a private repository or a running dashboard.
+Repeat enrollment after replacing a machine, key or tailnet address.
+
+1. On both computers, run `python3 -I scripts/crash-enrollment.py init`
+   as the normal login user. This creates a dedicated observer key if absent.
+   Its private half stays on that computer under `~/.local/state/dotfiles/crash-peer/`.
+2. Verify both computers over an independently trusted channel. Prepare a
+   private JSON file with two objects named `local` and `peer`, reversing them
+   for the opposite computer. Each object needs `hostname` (full MagicDNS
+   name), `address` (Tailscale IPv4), `user`, `host_key` (SSH server public key)
+   and `client_key` (dedicated observer public key). Both keys must be Ed25519
+   public keys with just the algorithm and Base64 fields. Only `local` can
+   include a verified `mirror_connection_uuid` or an existing explicit
+   `crashkernel_mib` boot reservation. Omit both by default.
+3. Run `python3 -I scripts/crash-enrollment.py stage < /path/to/reviewed.json`.
+   The private file `~/.config/dotfiles/crash-peers.pending.json` has no effect
+   on ordinary installs. Staging again checks for an exact match. Move an old
+   pending file aside after reviewing any difference.
+4. On each computer, check `python3 -I scripts/crash-enrollment.py pending`,
+   then run `(cd ansible && ansible-playbook --ask-become-pass crash-pair.yml)`.
+   This replaces the single marked SSH entry, installs the restricted snapshot
+   helper and starts the observer. Boot settings are left alone. Only a successful
+   install saves `~/.config/dotfiles/crash-peers.json` for future `diagnostics`
+   runs. Those runs recheck the local identity and apply any explicit boot policy.
+5. Check both observers for fresh heartbeats in the diagnostics journal.
+   The managed key accepts only watch, home summaries and a rate-limited
+   snapshot from the pinned peer address. Only the snapshot helper receives
+   passwordless sudo. Home summaries require a verified network on both ends.
+
+To suspend observation, stop and disable `dot-crash-peer.service`. To revoke
+a peer, move both enrollment files aside on each computer and remove only
+the marked `dot-crash-peer-managed` entry from the receiving user's
+`~/.ssh/authorized_keys`. Check for unrelated entries before editing.
+The local hard-lockup dump policy can remain enabled independently.
 
 References: [Ubuntu kdump](https://ubuntu.com/server/docs/how-to/software/kernel-crash-dump/),
 [kernel SysRq documentation](https://docs.kernel.org/admin-guide/sysrq.html).

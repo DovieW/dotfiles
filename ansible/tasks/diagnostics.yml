@@ -294,10 +294,11 @@
   loop: [dot-diagnostics-audio.service, dot-diagnostics-health.timer]
   when: not ansible_check_mode
 
+- name: Look for a locally enrolled diagnostics partner
+  ansible.builtin.stat:
+    path: "{{ ansible_facts.user_dir }}/.config/dotfiles/crash-peers.json"
+  register: crash_pair_file
+
 - name: Configure paired workstation crash diagnostics
-  ansible.builtin.include_tasks: crash-peer.yml
-  vars:
-    crash_hosts: "{{ lookup('ansible.builtin.file', dot_repo ~ '/config/diagnostics/crash-peers.json') | from_json }}"
-    crash_local: "{{ crash_hosts[ansible_facts.hostname] }}"
-    crash_peer: "{{ crash_hosts[crash_local.peer] }}"
-  when: ansible_facts.hostname in crash_hosts
+  ansible.builtin.include_tasks: crash-enrollment.yml
+  when: crash_pair_file.stat.exists
