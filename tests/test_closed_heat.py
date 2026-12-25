@@ -60,44 +60,76 @@ class ClosedHeat(unittest.TestCase):
         self.sample(290)
         self.call.assert_not_called()
 
-    def test_sleep_on_sustained_warmth(self):
-        self.temp = 65000
-        self.sample(0)
-        self.temp = 63000
-        self.sample(*range(10, 120, 10))
+    def test_ordinary_heat_keeps_running_then_high_heat_suspends(self):
+        for temp in (65000, 74000, 89000):
+            self.temp = temp
+            self.sample(*range(0, 600, 10))
+        self.temp = 90000
+        self.sample(*range(600, 660, 10))
         self.controller.start_action.assert_not_called()
-        self.sample(120, 130)
+        self.sample(660, 670)
         self.controller.start_action.assert_called_once()
         self.assertEqual(self.controller.start_action.call_args.args[0], "suspend")
         self.call.assert_not_called()
 
-    def test_warmth_requires_continuous_closed_samples(self):
-        self.temp = 74000
-        self.sample(*range(0, 120, 10))
+    def test_only_continuous_closed_heat_counts(self):
+        self.temp = 94000
+        self.sample(*range(0, 60, 10))
         self.closed = False
-        self.sample(120)
+        self.sample(60)
         self.closed = True
-        self.sample(*range(130, 250, 10))
-        self.temp = 61000
-        self.sample(250)
-        self.temp = 68000
-        self.sample(*range(260, 380, 10))
-        self.sample(*range(400, 520, 10))
+        self.sample(*range(70, 130, 10))
+        self.temp = 89000
+        self.sample(130)
+        self.temp = 94000
+        self.sample(*range(140, 200, 10))
+        self.sample(*range(220, 280, 10))
         with patch.dict(self.env, package_temperature=Mock(side_effect=OSError)):
             with self.assertLogs(level="ERROR"):
-                self.sample(520)
-        self.sample(530)
+                self.sample(280)
+        self.sample(290)
         self.controller.start_action.assert_not_called()
 
     def test_sleep_backoff_and_final_lid_check(self):
-        self.temp = 70000
+        self.temp = 94000
         self.controller.retry_at = 600
         self.sample(*range(0, 150, 10))
         self.controller.retry_at = None
-        self.sample(*range(150, 270, 10))
+        self.sample(*range(150, 210, 10))
         with patch.dict(self.env, lid_is_closed=Mock(side_effect=[True, False])):
-            self.sample(270)
+            self.sample(210)
         self.controller.start_action.assert_not_called()
+
+    def test_lid_limits_and_restore_after_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gpu = root / "bus/pci/devices/gpu"
+            (gpu / "power").mkdir(parents=True)
+            (gpu / "vendor").write_text("0x10de")
+            (gpu / "class").write_text("0x030000")
+            control = gpu / "power/control"
+            control.write_text("on")
+            (gpu / "power/runtime_status").write_text("active")
+            power = self.env["LidPower"](root, root / "limit.json")
+            limit = power.limit
+            limit.parent.mkdir(parents=True)
+            limit.write_text("85")
+            self.controller.power = power
+            self.controller.refresh_lid()
+            self.assertEqual(int(limit.read_text()), 40)
+            self.assertEqual(control.read_text().strip(), "auto")
+            for temp, expected in [(65000, 25), (61000, 25), (59000, 40)]:
+                self.temp = temp
+                self.sample(10)
+                self.assertEqual(int(limit.read_text()), expected)
+            power = self.env["LidPower"](root, root / "limit.json")
+            power.update(False)
+            self.assertEqual(int(limit.read_text()), 85)
+            power.update(True)
+            limit.write_text("20")
+            power.update(False)
+            self.assertEqual(int(limit.read_text()), 20)
+            self.assertFalse(power.state.exists())
 
     def test_package_sensor(self):
         read = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))["package_temperature"]

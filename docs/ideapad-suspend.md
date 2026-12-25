@@ -55,11 +55,18 @@ action uses systemd like the existing sleep command and preserves normal
 closed-lid use at a desk. The searchable KDE launcher and existing safety
 service avoid another background process, dependency or proprietary tool.
 
-Two closed-lid sessions reached 74°C, including one with the discrete GPU
-suspended. The five-hour timer and emergency shutdown leave a gap. Start
-a two-minute timer at 65°C and reset below 62°C to tolerate small dips.
-Treat this as a local preference, not a chassis or battery safety rating.
-The controller cannot detect a bag. Heavy closed-lid desk use can also
-trigger sleep. Revisit after observing normal desk workloads. Retain the
-independent emergency path even if suspend stalls. Check the journal with
-`journalctl -u dot-sleep-safety`.
+For long closed-lid work on a ventilated surface, keep the immediate
+power-saver switch and five-hour deadline. In a previous session the GPU
+slept while CPU temperature reached 74°C. Power saver allowed full boost.
+Reuse the existing controller to set [Intel max_perf_pct](https://www.kernel.org/doc/html/latest/admin-guide/pm/intel_pstate.html)
+to at most 40% on closure and 25% at 65°C until below 60°C. These caps
+limit CPU performance, not watts. Restore the prior ceiling on opening
+unless another tool changed it. Permit NVIDIA runtime suspend immediately
+using PCI auto and log activity transitions without polling nvidia-smi.
+Active clients can keep the GPU awake. Never kill apps or unbind a display.
+
+Request suspend after a minute at or above 90°C with the lid closed.
+Keep the independent 100°C emergency shutdown. These CPU thresholds are
+local preferences and cannot establish safe battery or surface temperature.
+Keep vents clear. Sleep before packing. Revisit caps if closed workloads
+are too slow or remain hot. Inspect with `journalctl -u dot-sleep-safety`.

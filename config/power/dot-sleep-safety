@@ -149,8 +149,85 @@ def suspend_failures() -> int | None:
         return None
 
 
+class LidPower:
+    """Limit Intel p-state while closed. Save ownership across service restarts."""
+
+    def __init__(self, root=Path("/sys"), state=Path("/run/dot-lid-limit.json")):
+        self.limit = root / "devices/system/cpu/intel_pstate/max_perf_pct"
+        self.state = state
+        self.gpus = self.graphics(root)
+        self.active = set()
+        self.reduced = False
+
+    @staticmethod
+    def graphics(root):
+        devices = []
+        for device in (root / "bus/pci/devices").glob("*"):
+            try:
+                if ((device / "vendor").read_text().strip() == "0x10de"
+                        and (device / "class").read_text().startswith("0x03")):
+                    devices.append(device / "power")
+            except OSError:
+                continue
+        return devices
+
+    def update(self, closed, temp=None):
+        try:
+            self.cpu(closed, temp)
+        except (OSError, ValueError, TypeError, OverflowError):
+            logging.exception("cannot set closed-lid CPU limit")
+        if not closed:
+            self.active.clear()
+            return
+        for power in self.gpus:
+            try:
+                control = power / "control"
+                if control.read_text().strip() != "auto":
+                    control.write_text("auto\n")
+                if (power / "runtime_status").read_text().strip() == "active":
+                    if power not in self.active:
+                        logging.info("closed lid: NVIDIA active with runtime PM auto")
+                    self.active.add(power)
+                elif power in self.active:
+                    logging.info("closed lid: NVIDIA no longer active")
+                    self.active.remove(power)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                logging.exception("cannot manage runtime power for %s", power)
+
+    def cpu(self, closed, temp):
+        if not self.limit.exists():
+            return
+        if not closed:
+            self.reduced = False
+        elif temp is not None:
+            self.reduced = temp >= 65_000 or (self.reduced and temp >= 60_000)
+        if not closed and not self.state.exists():
+            return
+        current = int(self.limit.read_text())
+        original = current
+        if self.state.exists():
+            saved, applied = json.loads(self.state.read_text())
+            if type(saved) is not int or not 1 <= saved <= 100:
+                raise ValueError("invalid saved Intel limit")
+            if current == applied:
+                original = saved
+        target = min(original, 25 if self.reduced else 40) if closed else original
+        if current != target:
+            if closed:
+                tmp = self.state.with_suffix(".tmp")
+                tmp.write_text(json.dumps([original, target]))
+                tmp.replace(self.state)
+            self.limit.write_text(f"{target}\n")
+            logging.info("Intel max_perf_pct %d -> %d", current, target)
+        if not closed:
+            self.state.unlink(missing_ok=True)
+
+
 class SafetyController:
-    def __init__(self, policy: dict[str, object]) -> None:
+    def __init__(self, policy: dict[str, object], power: LidPower | None = None) -> None:
+        self.power = power
         self.policy = policy
         self.closed_since: float | None = None
         self.sleeping = False
@@ -168,20 +245,20 @@ class SafetyController:
 
     def check_warmth(self, now: float, temp: int) -> None:
         if (self.last_warm is None or now - self.last_warm > 15
-                or temp < 62_000 or self.sleeping or self.retry_at is not None):
+                or temp < 90_000 or self.sleeping or self.retry_at is not None):
             self.warm_since = self.last_warm = None
         if self.sleeping or self.retry_at is not None:
             return
         if self.warm_since is None:
-            if temp < 65_000:
+            if temp < 90_000:
                 return
             self.warm_since = now
-            logging.info("closed lid: CPU %.1f C, starting two-minute sleep timer", temp / 1000)
+            logging.info("closed lid: CPU %.1f C, starting one-minute sleep timer", temp / 1000)
         self.last_warm = now
-        if now - self.warm_since >= 120 and temp < 100_000:
+        if now - self.warm_since >= 60 and temp < 100_000:
             self.warm_since = self.last_warm = None
             if lid_is_closed():
-                self.start_action("suspend", f"closed lid, sustained warmth ({temp / 1000:.1f} C)")
+                self.start_action("suspend", f"closed lid, sustained high temperature ({temp / 1000:.1f} C)")
 
     def check_heat(self) -> bool:
         # Keep sampling even if logind announced sleep but entry stalled.
@@ -190,6 +267,8 @@ class SafetyController:
             closed = lid_is_closed()
             temp = package_temperature() if closed else 0
             self.sensor_error = False
+            if self.power and temp < 100_000:
+                self.power.update(closed, temp)
             self.check_warmth(now, temp)
             if temp < 100_000:
                 self.hot_since = self.last_hot = None
@@ -215,6 +294,8 @@ class SafetyController:
 
     def refresh_lid(self, *, restart_timeout: bool = False) -> bool:
         closed = lid_is_closed()
+        if self.power:
+            self.power.update(closed)
         if not closed or restart_timeout:
             self.retry_at = None
             self.rapid_wakes = 0
@@ -332,7 +413,7 @@ class SafetyController:
 def status(policy: dict[str, object]) -> int:
     closed = lid_is_closed()
     try:
-        print(f"cpu_package_c={package_temperature()/1000:.1f} closed_sleep=65C/120s reset_below=62C closed_heat_limit=100C/60s")
+        print(f"cpu_package_c={package_temperature()/1000:.1f} closed_sleep=90C/60s cpu_limit=40%/25%@65C closed_heat_limit=100C/60s")
     except RuntimeError:
         print("cpu_package_c=unavailable")
     hibernate_timer = systemctl("is-active", HIBERNATE_TIMER)
@@ -388,7 +469,7 @@ def watch(policy: dict[str, object]) -> int:
 
     logging.basicConfig(level=logging.INFO, format="dot-sleep-safety: %(levelname)s: %(message)s")
     configure_battery_alarm()
-    controller = SafetyController(policy)
+    controller = SafetyController(policy, LidPower())
     controller.refresh_lid()
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
 
