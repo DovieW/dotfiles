@@ -762,7 +762,7 @@ class DotCliTests(unittest.TestCase):
         expected = {
             "obsidian-main",
             "obsidian-personal",
-            "homelab-infra",
+            "homelab",
             "nvim-config",
             "openclaw-infra",
             "vscode-workspaces",
@@ -799,6 +799,80 @@ class DotCliTests(unittest.TestCase):
                              {"path": "~/repos/other"}):
                 with self.assertRaisesRegex(module["DotError"], "manifest conflict"):
                     merge({"repositories": [{**legacy, **mismatch}]})
+
+    def test_homelab_private_reference_upgrade_and_conflict(self):
+        module = runpy.run_path(str(DOT))
+        merge = module["merged_repositories"]
+        legacy = {"name": "homelab-infra", "path": "~/repos/homelab-infra",
+                  "url": "git@github.com:DovieW/homelab-infra.git", "profiles": []}
+        self.assertEqual(merge({"repositories": [legacy]}), merge({}))
+        for change in ({"name": "other"}, {"path": "~/repos/other"}, {"url": "other"}):
+            with self.assertRaisesRegex(module["DotError"], "manifest conflict"):
+                merge({"repositories": [{**legacy, **change}]})
+
+    def test_homelab_forwards_commands_to_private_cli(self):
+        module = runpy.run_path(str(DOT))
+        parser = module["build_parser"]()
+        for values in (["hosts", "desktop", "--json"], ["repos", "status", "--json"],
+                       ["rollback", "truenas", "some-id"]):
+            args = parser.parse_args(["homelab", *values])
+            cli = Path("/tmp/fixture/bin/homelab")
+            run = mock.Mock()
+            with mock.patch.dict(args.func.__globals__, {
+                    "homelab_command": lambda: cli, "run": run,
+                    "bw_session": mock.Mock(side_effect=AssertionError)}):
+                args.func(args)
+            run.assert_called_once_with([str(cli), *values], cwd=cli.parents[1])
+
+    def test_homelab_keeps_legacy_checkout_and_refuses_a_duplicate(self):
+        module = runpy.run_path(str(DOT))
+        checkout = module["homelab_checkout"]
+        with tempfile.TemporaryDirectory() as tmp:
+            new, old = Path(tmp) / "homelab", Path(tmp) / "homelab-infra"
+            with mock.patch.dict(checkout.__globals__, {"HOMELAB_REPO": new}):
+                self.assertEqual(checkout(), new)
+                old.mkdir()
+                self.assertEqual(checkout(), old)
+                new.mkdir()
+                with self.assertRaises(module["DotError"]):
+                    checkout()
+                new.rmdir()
+                new.symlink_to(old)
+                self.assertEqual(checkout().resolve(), old)
+
+    def test_homelab_sync_stops_at_pending_work_or_divergence(self):
+        module = runpy.run_path(str(DOT))
+        sync = module["sync_homelab_checkout"]
+        for case in ("dirty", "ahead", "clean", "unexpected"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / ".git").mkdir()
+                calls = []
+
+                def run(cmd, **_kwargs):
+                    calls.append(cmd)
+                    text = ""
+                    if "get-url" in cmd:
+                        text = "other" if case == "unexpected" else module["HOMELAB_REPOSITORY"]["url"]
+                    elif "rev-parse" in cmd:
+                        text = "origin/master"
+                    elif "branch" in cmd:
+                        text = "master"
+                    elif "status" in cmd:
+                        text = "?? unfinished" if case == "dirty" else ""
+                    code = int("merge-base" in cmd and case == "ahead")
+                    return subprocess.CompletedProcess(cmd, code, stdout=text)
+
+                with mock.patch.dict(sync.__globals__, {"homelab_checkout": lambda: root, "run": run}):
+                    if case in ("ahead", "unexpected"):
+                        with self.assertRaises(module["DotError"]):
+                            sync()
+                    else:
+                        sync()
+                self.assertEqual(any("--ff-only" in call for call in calls), case == "clean")
+                self.assertFalse(any("reset" in call or "stash" in call for call in calls))
+                if case == "unexpected":
+                    self.assertFalse(any("fetch" in call for call in calls))
 
     def test_repository_manifest_merge_and_https_bootstrap_url(self):
         module = runpy.run_path(str(DOT))

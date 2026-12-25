@@ -102,7 +102,7 @@ enables `tailscaled`.
 
 Remote infrastructure state is intentionally not stored in this public
 repository. [`homelab.md`](homelab.md) documents the split: dotfiles owns local
-clients and the secure adapter, while private `DovieW/homelab-infra` owns the
+clients and a forwarding shortcut, while private `DovieW/homelab` owns the
 reviewed TrueNAS inventory and authoritative tailnet policy. Normal profile
 apply never invokes a homelab mutation.
 

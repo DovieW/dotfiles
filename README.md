@@ -511,7 +511,7 @@ material belong on a separate recovery artifact, not on convenient setup media.
 
 The official baseline repository set lives in `repositories/official.yml` and
 is cloned after GitHub authentication. All supported computer profiles receive
-the General and BnH vaults plus homelab-infra, nvim-config, openclaw-infra, and
+the General and BnH vaults plus homelab, nvim-config, openclaw-infra, and
 vscode-workspaces. The Personal vault is also cloned everywhere except
 `wsl-work`. Optional private manifest entries can still live in Bitwarden.
 

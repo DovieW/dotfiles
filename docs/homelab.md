@@ -3,11 +3,20 @@
 Workstations and infrastructure have deliberately separate sources of truth:
 
 - Public `DovieW/dotfiles` owns local clients, the `dotfiles homelab` adapter,
-  Bitwarden retrieval, and the FZF interface.
-- Private `DovieW/homelab-infra` owns the reviewed TrueNAS inventory and the
-  authoritative tailnet policy.
+  optional checkout installation and the FZF interface.
+- Private `DovieW/homelab` owns the standalone CLI, credential retrieval,
+  reviewed TrueNAS inventory and authoritative tailnet policy.
 - Application repositories continue to own their compose files, secrets, and
   lifecycle tooling.
+
+## Install and use
+
+Run `dotfiles homelab sync` to fetch the trusted checkout and install
+`homelab` on Linux. Keep existing checkout directories and aliases intact.
+Use `homelab registration` for a preview of the bootstrap reference update,
+then `homelab registration --apply` to save it in Bitwarden.
+Use `homelab hosts --json` for offline lookup. The interactive shortcut
+`dot homelab hosts --json` invokes the same private command.
 
 ## Day-to-day commands
 
@@ -21,7 +30,6 @@ dotfiles homelab diff truenas
 dotfiles homelab diff tailscale
 dotfiles homelab apps
 dotfiles homelab backups
-dotfiles homelab sync
 ```
 
 These operations are read-only. Remote changes require an explicit target:
@@ -76,3 +84,20 @@ not routine management.
 
 No secret is loaded by shell startup, printed, placed in command arguments, or
 written to either Git repository.
+
+## Why forward to a separate command
+
+The daily routine is to inspect infrastructure from either computer and still
+be able to repair a workstation with only this public repository. The previous
+adapter enumerated 12 actions and duplicated credential selection and TLS
+setup. A second parser would require two releases for every new command.
+The existing Python standard library, Git and SSH support pass-through, and
+the installed private CLI owns live credentials and confirmations. This uses
+the existing terminal, FZF and screen-reader friendly text output without a
+new package, third-party skill, browser or license. Direct lookup has no
+network cost. Commands that examine remote state still depend on those APIs.
+
+The tradeoff is that the private CLI must be installed to run private checks.
+Public validation and recovery remain independent. Refuse to substitute an
+unrelated origin or executable. Revisit packaging if more operating systems
+need a native entry point or updates begin to require coordinated releases.

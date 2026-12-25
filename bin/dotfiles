@@ -63,11 +63,11 @@ BW_TAILSCALE_API_ITEM = "dotfiles/tailscale-api"
 BW_TAILSCALE_OAUTH_ITEM = "dotfiles/tailscale-oauth"
 BW_TRUENAS_AUDIT_ITEM = "dotfiles/truenas-audit-api"
 BW_TRUENAS_OPERATOR_ITEM = "dotfiles/truenas-operator-api"
-HOMELAB_REPO = Path.home() / "repos/homelab-infra"
+HOMELAB_REPO = Path.home() / "repos/homelab"
 HOMELAB_REPOSITORY = {
-    "name": "homelab-infra",
-    "url": "git@github.com:DovieW/homelab-infra.git",
-    "path": "~/repos/homelab-infra",
+    "name": "homelab",
+    "url": "git@github.com:DovieW/homelab.git",
+    "path": "~/repos/homelab",
     "profiles": ["kubuntu-laptop", "wsl-personal"],
     "account": "personal",
 }
@@ -5943,6 +5943,16 @@ def merged_repositories(private_manifest: dict[str, Any]) -> list[dict[str, Any]
         *repository_entries(official, str(OFFICIAL_REPOSITORIES_FILE)),
         *repository_entries(private_manifest, BW_BOOTSTRAP_ITEM),
     ]:
+        if entry["name"] in {"homelab", "homelab-infra"} or entry["path"] in {
+            "~/repos/homelab", "~/repos/homelab-infra"
+        }:
+            url = HOMELAB_REPOSITORY["url"]
+            old = url.replace("homelab.git", "homelab-infra.git")
+            if (entry["name"] not in {"homelab", "homelab-infra"}
+                    or entry["path"] not in {"~/repos/homelab", "~/repos/homelab-infra"}
+                    or entry["url"] not in {url, old, github_https_url(url), github_https_url(old)}):
+                raise DotError("Repository manifest conflict for homelab")
+            entry = {**entry, "name": "homelab", "url": url, "path": "~/repos/homelab"}
         prior = by_name.get(entry["name"]) or by_path.get(entry["path"])
         if prior:
             if (entry["path"] == legacy_paths.get(entry["name"])
@@ -5984,6 +5994,9 @@ def cmd_repos_sync(args: argparse.Namespace) -> None:
         for repo in repositories:
             if profile_name not in repo.get("profiles", []):
                 continue
+            if repo["name"] == "homelab":
+                sync_homelab_checkout()
+                continue
             destination = Path(os.path.expandvars(os.path.expanduser(repo["path"])))
             if (destination / ".git").exists():
                 print(f"Updating {repo['name']}")
@@ -6002,194 +6015,69 @@ def cmd_repos_sync(args: argparse.Namespace) -> None:
             run(["bw", "lock"], check=False)
 
 
-def ensure_homelab_manifest(session: str) -> None:
-    item = bw_get_item(BW_BOOTSTRAP_ITEM, session)
-    try:
-        manifest = json.loads(item.get("notes") or "{}")
-    except json.JSONDecodeError as exc:
-        raise DotError(f"{BW_BOOTSTRAP_ITEM} notes are not valid JSON: {exc}") from exc
-    repositories = manifest.setdefault("repositories", [])
-    existing = next(
-        (repo for repo in repositories if repo.get("name") == "homelab-infra"),
-        None,
-    )
-    if existing == HOMELAB_REPOSITORY:
+def homelab_checkout() -> Path:
+    old = HOMELAB_REPO.with_name("homelab-infra")
+    if os.path.lexists(HOMELAB_REPO):
+        if os.path.lexists(old) and old.resolve() != HOMELAB_REPO.resolve():
+            raise DotError("Two homelab checkouts. Reconcile them before continuing.")
+        return HOMELAB_REPO
+    return old if os.path.lexists(old) else HOMELAB_REPO
+
+
+def sync_homelab_checkout() -> None:
+    checkout = homelab_checkout()
+    url = HOMELAB_REPOSITORY["url"]
+    if not os.path.lexists(checkout):
+        checkout.parent.mkdir(parents=True, exist_ok=True)
+        run(["git", "clone", github_https_url(url), str(checkout)])
+    if not (checkout / ".git").exists():
+        raise DotError(f"Review existing homelab destination {checkout}")
+    git = ["git", "-C", str(checkout)]
+    origin = run([*git, "remote", "get-url", "origin"], capture=True).stdout.strip()
+    legacy = url.replace("homelab.git", "homelab-infra.git")
+    if origin not in {url, github_https_url(url), legacy, github_https_url(legacy)}:
+        raise DotError("Unexpected homelab origin. Review this checkout before installing.")
+    if origin != url:
+        run([*git, "remote", "set-url", "origin", url])
+    # Use the existing GitHub CLI login during bootstrap even before the
+    # desktop SSH agent is available. Keep the configured SSH remote intact.
+    fetch = list(git)
+    if command_exists("gh"):
+        fetch += ["-c", "url.https://github.com/.insteadOf=git@github.com:",
+                  "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential"]
+    run([*fetch, "fetch", "--no-tags", "origin", "master"])
+    upstream = run([*git, "rev-parse", "--abbrev-ref", "@{u}"], check=False, capture=True)
+    if (run([*git, "status", "--porcelain"], capture=True).stdout.strip()
+            or run([*git, "branch", "--show-current"], capture=True).stdout.strip() != "master"
+            or upstream.returncode or upstream.stdout.strip() != "origin/master"):
+        print("Fetched homelab. Preserved pending changes or non-tracking branch.")
         return
-    if existing is None:
-        repositories.append(dict(HOMELAB_REPOSITORY))
-    else:
-        existing.clear()
-        existing.update(HOMELAB_REPOSITORY)
-    item["notes"] = json.dumps(manifest, indent=2)
-    bw_edit_item(item, session)
-
-
-def cmd_homelab_sync(args: argparse.Namespace) -> None:
-    session, should_lock = bw_session()
-    try:
-        run(["bw", "sync", "--session", session], check=False, capture=True)
-        ensure_homelab_manifest(session)
-        if (HOMELAB_REPO / ".git").is_dir():
-            print("Updating homelab-infra")
-            run(
-                [
-                    "git",
-                    "-C",
-                    str(HOMELAB_REPO),
-                    "fetch",
-                    "--all",
-                    "--prune",
-                    "--tags",
-                ]
-            )
-            status = run(
-                ["git", "-C", str(HOMELAB_REPO), "status", "--porcelain"],
-                capture=True,
-            ).stdout.strip()
-            if status:
-                print("Fetched homelab-infra; local changes were preserved without merging.")
-            else:
-                upstream = run(
-                    ["git", "-C", str(HOMELAB_REPO), "rev-parse", "--abbrev-ref", "@{u}"],
-                    check=False,
-                    capture=True,
-                )
-                if upstream.returncode == 0:
-                    run(["git", "-C", str(HOMELAB_REPO), "merge", "--ff-only", upstream.stdout.strip()])
-        elif HOMELAB_REPO.exists():
-            raise DotError(
-                f"Homelab destination exists but is not a Git repository: {HOMELAB_REPO}"
-            )
-        else:
-            HOMELAB_REPO.parent.mkdir(parents=True, exist_ok=True)
-            run(
-                [
-                    "git",
-                    "clone",
-                    HOMELAB_REPOSITORY["url"],
-                    str(HOMELAB_REPO),
-                ]
-            )
-        print("Private homelab repository is available.")
-    finally:
-        if should_lock:
-            run(["bw", "lock"], check=False)
+    if run([*git, "merge-base", "--is-ancestor", "HEAD", "origin/master"], check=False).returncode:
+        raise DotError("Homelab has unpublished commits. Review before updating.")
+    run([*git, "merge", "--ff-only", "origin/master"])
+    if sys.platform.startswith("linux"):
+        run([str(checkout / "scripts/install-cli")], cwd=checkout)
 
 
 def homelab_command() -> Path:
-    command = HOMELAB_REPO / "bin/homelab"
-    if not command.is_file():
-        raise DotError(
-            "Private homelab repository is missing. Run `dotfiles homelab sync` first."
-        )
+    command = homelab_checkout() / "bin/homelab"
+    if not command.is_file() or not os.access(command, os.X_OK):
+        raise DotError("Private CLI missing. Run dotfiles homelab sync first.")
     return command
 
 
 def cmd_homelab(args: argparse.Namespace) -> None:
-    action = args.homelab_action
-    if action is None:
-        profile = update_profile(getattr(args, "profile", None))
-        palette_homelab_menu(profile)
-        return
-    target = getattr(args, "target", None)
-    run_id = getattr(args, "run_id", None)
-    if action in {"apply", "import", "rollback"} and target is None:
-        raise DotError(f"dotfiles homelab {action} requires truenas or tailscale")
-    if action not in {"diff", "apply", "import", "rollback", "validate"} and target is not None:
-        raise DotError(f"dotfiles homelab {action} does not accept a target")
-    if action == "validate" and target not in {None, "tailscale"}:
-        raise DotError("dotfiles homelab validate accepts only tailscale")
-    if action == "rollback" and not run_id:
-        raise DotError("dotfiles homelab rollback requires a backup run ID")
-    if action != "rollback" and run_id is not None:
-        raise DotError(f"dotfiles homelab {action} does not accept a backup run ID")
-    if action == "sync":
-        cmd_homelab_sync(args)
-        return
-    if action == "credentials":
-        raise DotError(
-            "Choose a credential explicitly: `dotfiles secrets tailscale-oauth`, "
-            "`dotfiles secrets truenas-api --role audit`, or "
-            "`dotfiles secrets truenas-api --role operator`."
-        )
-    command = homelab_command()
-    if action == "backups" or (action == "validate" and target is None):
-        run([str(command), action], cwd=HOMELAB_REPO)
-        return
-    needs_truenas_audit = action in {"status", "doctor", "alerts", "apps"} or (
-        action == "diff" and target in {None, "truenas"}
-    ) or (action in {"apply", "rollback"} and target == "truenas")
-    needs_truenas_operator = action in {"apply", "rollback"} and target == "truenas"
-    needs_tailscale = action in {"status", "doctor"} or (
-        action in {"diff", "apply", "import", "rollback"}
-        and target in {None, "tailscale"}
-    ) or (action == "validate" and target == "tailscale")
-    session, should_lock = bw_session()
-    environment = os.environ.copy()
-    temporary_ca: Path | None = None
-    for name in (
-        "TRUENAS_AUDIT_API_KEY",
-        "TRUENAS_OPERATOR_API_KEY",
-        "TAILSCALE_OAUTH_CLIENT_ID",
-        "TAILSCALE_OAUTH_CLIENT_SECRET",
-        "TRUENAS_CA_FILE",
-        "TRUENAS_CERT_FILE",
-        "TRUENAS_TLS_MODE",
-    ):
-        environment.pop(name, None)
-    try:
-        if needs_truenas_audit:
-            item = bw_get_item(BW_TRUENAS_AUDIT_ITEM, session)
-            environment["TRUENAS_API_URL"] = bw_field(item, "api_url")
-            environment["TRUENAS_AUDIT_API_KEY"] = bw_field(item, "api_key")
-            ca_pem = bw_field(item, "ca_pem", required=False)
-            cert_pem = bw_field(item, "cert_pem", required=False)
-            tls_mode = bw_field(item, "tls_mode", required=False)
-            trust_pem = cert_pem or ca_pem
-            if trust_pem:
-                descriptor, ca_name = tempfile.mkstemp(prefix="dot-truenas-ca-", suffix=".pem")
-                temporary_ca = Path(ca_name)
-                os.fchmod(descriptor, 0o600)
-                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                    stream.write(trust_pem)
-                if cert_pem and tls_mode == "pinned-certificate":
-                    environment["TRUENAS_CERT_FILE"] = str(temporary_ca)
-                    environment["TRUENAS_TLS_MODE"] = tls_mode
-                else:
-                    environment["TRUENAS_CA_FILE"] = str(temporary_ca)
-        if needs_truenas_operator:
-            item = bw_get_item(BW_TRUENAS_OPERATOR_ITEM, session)
-            operator_url = bw_field(item, "api_url")
-            if operator_url != environment.get("TRUENAS_API_URL"):
-                raise DotError("TrueNAS audit and operator credentials target different API URLs")
-            environment["TRUENAS_OPERATOR_API_KEY"] = bw_field(item, "api_key")
-        if needs_tailscale:
-            item = bw_get_item(BW_TAILSCALE_OAUTH_ITEM, session)
-            environment["TAILSCALE_OAUTH_CLIENT_ID"] = bw_field(item, "client_id")
-            environment["TAILSCALE_OAUTH_CLIENT_SECRET"] = bw_field(
-                item, "client_secret"
-            )
-        arguments = [str(command), action]
-        if target:
-            arguments.append(target)
-        if run_id:
-            arguments.append(run_id)
-        run(arguments, cwd=HOMELAB_REPO, env=environment)
-    finally:
-        for name in (
-            "TRUENAS_AUDIT_API_KEY",
-            "TRUENAS_OPERATOR_API_KEY",
-            "TAILSCALE_OAUTH_CLIENT_ID",
-            "TAILSCALE_OAUTH_CLIENT_SECRET",
-            "TRUENAS_CA_FILE",
-            "TRUENAS_CERT_FILE",
-            "TRUENAS_TLS_MODE",
-        ):
-            environment.pop(name, None)
-        if temporary_ca is not None:
-            temporary_ca.unlink(missing_ok=True)
-        if should_lock:
-            run(["bw", "lock"], check=False)
+    forwarded = getattr(args, "homelab_args", None)
+    if forwarded is None:  # Existing palette selections.
+        forwarded = [getattr(args, k, None) for k in ("homelab_action", "target", "run_id")]
+        forwarded = [arg for arg in forwarded if arg is not None]
+    if not forwarded:
+        palette_homelab_menu(update_profile(getattr(args, "profile", None)))
+    elif forwarded == ["sync"]:
+        sync_homelab_checkout()
+    else:
+        command = homelab_command()
+        run([str(command), *forwarded], cwd=command.parents[1])
 
 
 def cmd_package_add(args: argparse.Namespace) -> None:
@@ -10648,7 +10536,7 @@ def palette_homelab_menu(profile: str) -> None:
                 ("rollback-tailscale", "Rollback tailnet policy", "Select a backup, validate it, preview it, back up live policy, and confirm restoration"),
                 ("validate", "Validate private repository", "Run inventory and policy structure validation without remote access"),
                 ("validate-tailscale", "Validate tailnet policy", "Ask Tailscale to validate the policy and embedded tests without publishing it"),
-                ("sync", "Sync private homelab repository", "Register it in the Bitwarden manifest and clone or fetch it"),
+                ("sync", "Sync private homelab repository", "Clone or fast-forward and install the independent command"),
                 ("oauth", "Store Tailscale OAuth client", "Validate a scoped client, store it, and retire the old user token"),
                 ("truenas-audit", "Store TrueNAS audit key", "Validate and store the read-only JSON-RPC identity"),
                 ("truenas-operator", "Store TrueNAS operator key", "Validate and store the narrowly privileged apply identity"),
@@ -13547,9 +13435,9 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         )
     homelab_cli = HOMELAB_REPO / "bin/homelab"
     homelab_available = homelab_cli.is_file() and os.access(homelab_cli, os.X_OK)
-    failures += not doctor_check(
-        "homelab adapter",
-        homelab_available,
+    doctor_check(
+        "optional homelab adapter",
+        homelab_available or not HOMELAB_REPO.exists(),
         f"{homelab_cli}; remote credentials are checked by `dotfiles homelab doctor`"
         if homelab_available
         else "run dotfiles homelab sync",
@@ -13788,31 +13676,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     meshcentral.set_defaults(func=cmd_meshcentral)
     homelab = sub.add_parser("homelab")
-    homelab.add_argument(
-        "homelab_action",
-        nargs="?",
-        choices=[
-            "status",
-            "doctor",
-            "alerts",
-            "diff",
-            "apply",
-            "apps",
-            "sync",
-            "import",
-            "validate",
-            "backups",
-            "rollback",
-            "credentials",
-        ],
-    )
-    homelab.add_argument(
-        "target",
-        nargs="?",
-        choices=["truenas", "tailscale"],
-    )
-    homelab.add_argument("run_id", nargs="?")
     homelab.add_argument("--profile")
+    homelab.add_argument("homelab_args", nargs=argparse.REMAINDER, help="sync or arguments for the private homelab CLI")
     homelab.set_defaults(func=cmd_homelab)
     clipboard = sub.add_parser("clipboard")
     clipboard.add_argument(

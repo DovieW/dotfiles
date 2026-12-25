@@ -14,9 +14,9 @@
       "profiles": ["kubuntu-laptop", "kubuntu-desktop", "windows-host", "wsl-personal"]
     },
     {
-      "name": "homelab-infra",
-      "url": "git@github.com:DovieW/homelab-infra.git",
-      "path": "~/repos/homelab-infra",
+      "name": "homelab",
+      "url": "git@github.com:DovieW/homelab.git",
+      "path": "~/repos/homelab",
       "profiles": ["kubuntu-laptop", "kubuntu-desktop", "windows-host", "wsl-personal", "wsl-work"]
     },
     {
