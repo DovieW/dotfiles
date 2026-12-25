@@ -1,13 +1,27 @@
 # Repository agent instructions
 
-## Always commit and push changes
+## Publish and reconcile every completed change
 
-For every repository change, complete the relevant validation, then commit and
-push the changes before reporting the task finished. Do this automatically
-without waiting for the user to ask or confirm. Use selective staging so unrelated
-pre-existing edits are not included. If committing or pushing fails, report the
-failure explicitly and do not claim the changes were pushed. Follow any explicit
-user instruction to leave a particular change uncommitted or unpushed.
+1. Identify this computer, its checkout and the other managed computer. Check
+   both for active work and fetch the actual upstream before starting. Preserve
+   staged, unstaged, untracked and linked-worktree changes. Use a separate
+   worktree when ownership overlaps.
+2. Validate the change, review its diff and check for secrets. Select only
+   completed files or hunks from this task. Sign the commit and push it before
+   reporting completion, without waiting for a reminder. Honor an explicit
+   request to leave a change unpublished. Respect protected branches and
+   narrower instructions for required reviews.
+3. After each completed change, reconcile the desktop and laptop with the
+   published branch. Fetch on each and fast-forward clean, tracking checkouts
+   only. Compare both HEADs with the live GitHub branch and verify clean status.
+   Use verified full MagicDNS names for remote commands. Keep private addresses
+   and credentials outside public configuration.
+4. Never use bulk auto-commit, force-push, destructive reset, blind stash or
+   automatic conflict resolution. If signing, review, publication, connectivity
+   or another person's work blocks sync, report precisely what remains and
+   retry at the next opportunity. A cached tracking branch is insufficient
+   evidence of synchronization. Shared Codex instruction changes require both
+   machines online before deploying to either and verification on both.
 
 ## Never leave one-off fixes
 
