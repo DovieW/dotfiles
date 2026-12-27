@@ -190,3 +190,26 @@ After joining the capture group, sign out and back in when work is saved.
 Confirm `systemctl --user is-active ipkvm-os-services` and check the video
 indicator. HDMI remains available at boot. Verify terminal, clipboard and
 file transfer with disposable data.
+
+### One lock screen at the desk and over JetKVM
+
+The workstation manifest opts into `jetkvm_mirror`. Apply from the desktop
+with `bin/dotfiles apply --profile kubuntu-desktop --tags jetkvm-mirror`.
+The graphical user service checks live KDE replication on login, when
+KWin rewrites its output settings, on lock changes and every two minutes
+to catch missed events. The saved settings can report mirroring while
+Wayland exposes overlapping screens with separate password fields.
+
+The helper reads the monitor names from EDID on each check. With just the
+primary Gigabyte M32U and JetKVM v1 active, it uses KDE's mirror command.
+It preserves resolution, refresh rate and scaling. It never enables a
+disabled output. If the desk display is off, a sole JetKVM stays usable.
+Recheck the names when replacing hardware. To use an extended layout,
+stop `dot-jetkvm-mirror.service` first and change the workstation policy
+before the next apply.
+
+Run `~/.local/bin/dot-jetkvm-mirror --check` inside Plasma. Expect
+`mirrored` with both outputs enabled. Confirm one logical output with
+`wayland-info`, then verify video on JetKVM and normal password entry
+on the physical monitor. Test after reconnecting HDMI. The service never
+reads keystrokes, submits a password or unlocks the session.

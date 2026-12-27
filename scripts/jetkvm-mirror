@@ -1,0 +1,105 @@
+#!/usr/bin/python3
+"""Keep the desk monitor and JetKVM on one logical Plasma display."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def model(connector):
+    paths = list(Path("/sys/class/drm").glob("card*-" + connector + "/edid"))
+    matches = set()
+    for path in paths:
+        data = path.read_bytes()
+        if len(data) < 128 or sum(data[:128]) % 256:
+            continue
+        for offset in range(54, 126, 18):
+            block = data[offset:offset+18]
+            if block.startswith(b"\x00\x00\x00\xfc\x00"):
+                matches.add(block[5:].strip().decode("ascii", errors="replace"))
+    return matches.pop() if len(matches) == 1 else None
+
+
+def pair(outputs, identify=model):
+    active = [o for o in outputs if o["connected"] and o["enabled"]]
+    if len(active) != 2:
+        return None
+    by_model = {identify(o["name"]): o for o in active}
+    source = by_model.get("Gigabyte M32U")
+    sink = by_model.get("JetKVM v1")
+    if not source or not sink or source["replicationSource"] or source["priority"] != 1:
+        return None
+    return source, sink
+
+
+def doctor(*args):
+    return subprocess.check_output(["/usr/bin/kscreen-doctor", *args], timeout=8, text=True)
+
+
+def read_pair():
+    return pair(json.loads(doctor("-j"))["outputs"])
+
+
+def reconcile(check=False):
+    current = read_pair()
+    if not current:
+        return "idle (expected pair not active)"
+    source, sink = current
+    if sink["replicationSource"] == source["id"]:
+        return "mirrored"
+    if check:
+        raise RuntimeError("JetKVM is not mirroring the desk monitor")
+    doctor(f"output.{sink['name']}.mirror.{source['name']}")
+    after = read_pair()
+    if not after or after[1]["replicationSource"] != after[0]["id"]:
+        raise RuntimeError("mirror read-back failed")
+    return "restored"
+
+
+def watch():
+    from gi.repository import Gio, GLib
+    pending = None
+
+    def repair():
+        nonlocal pending
+        pending = None
+        try:
+            if reconcile() == "restored":
+                print("Restored JetKVM mirror", flush=True)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"Display check failed: {exc}", file=sys.stderr)
+        return False
+
+    def schedule(*args):
+        nonlocal pending
+        if pending is None:
+            pending = GLib.timeout_add(500, repair)
+        return True
+
+    # KWin can restore the connector layout without restoring replication.
+    # Re-read live IDs after a hotplug or lock. Cover missed events on resume.
+    config = Gio.File.new_for_path(str(Path.home()/".config/kwinoutputconfig.json"))
+    monitor = config.monitor_file(Gio.FileMonitorFlags.NONE, None)
+    monitor.connect("changed", schedule)
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    bus.signal_subscribe(None, "org.freedesktop.ScreenSaver", "ActiveChanged",
+                         None, None, Gio.DBusSignalFlags.NONE, schedule)
+    GLib.timeout_add_seconds(120, schedule)
+    schedule()
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--watch", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        sys.exit("No Wayland display")
+    if args.watch:
+        watch()
+    else:
+        print(reconcile(args.check))

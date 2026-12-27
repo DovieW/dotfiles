@@ -4,6 +4,7 @@
   "profile": "kubuntu-desktop",
   "finalized": true,
   "desk_audio": true,
+  "jetkvm_mirror": true,
   "approved_tags": ["krdp", "meshcentral"],
   "notes": [
     "MSI MS-7E59 desktop with AMD Granite Ridge integrated graphics using the in-kernel amdgpu driver.",

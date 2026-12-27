@@ -2854,6 +2854,32 @@ def configure_repository_hooks() -> int:
     return 1
 
 
+def configure_jetkvm_mirror(check: bool) -> int:
+    unit = "dot-jetkvm-mirror.service"
+    files = {
+        ROOT / "scripts/jetkvm-mirror": Path.home() / ".local/bin/dot-jetkvm-mirror",
+        ROOT / "config/systemd/user" / unit: Path.home() / ".config/systemd/user" / unit,
+    }
+    ctl = ["systemctl", "--user"]
+    if check:
+        return sum(
+            not dest.is_file() or dest.read_bytes() != src.read_bytes()
+            for src, dest in files.items()
+        ) + int(run([*ctl, "is-enabled", "--quiet", unit], check=False).returncode != 0)
+    changed = sum(copy_managed_file(src, dest) for src, dest in files.items())
+    if changed:
+        run([*ctl, "daemon-reload"])
+    if run([*ctl, "is-enabled", "--quiet", unit], check=False).returncode:
+        run([*ctl, "enable", unit])
+        changed += 1
+    if os.environ.get("WAYLAND_DISPLAY"):
+        run([*ctl, "restart" if changed else "start", unit])
+        result = run([str(ROOT / "scripts/jetkvm-mirror")], capture=True)
+        print("JetKVM:", result.stdout.strip())
+        changed += int(result.stdout.strip() == "restored")
+    return changed
+
+
 def apply_direct(
     profile_name: str,
     *,
@@ -2861,6 +2887,7 @@ def apply_direct(
     force_kde: bool = False,
     selected_tags: set[str] | None = None,
     kde_preflight_done: bool = False,
+    jetkvm_mirror: bool = False,
 ) -> int:
     profile = load_profile(profile_name)
     features = profile.get("features", {})
@@ -3863,6 +3890,8 @@ def apply_direct(
         )
         print(recovery.stdout, end="")
         changes += recovery.stdout.count("CHANGED ")
+    if jetkvm_mirror and selected("display", "jetkvm-mirror"):
+        changes += configure_jetkvm_mirror(check)
     if features.get("factory_display_profile") and selected("display"):
         display = run(
             [str(ROOT / "scripts/configure-display"), "--ensure"],
@@ -4448,6 +4477,7 @@ def _cmd_apply(args: argparse.Namespace) -> None:
             force_kde=force_kde,
             selected_tags=direct_tags,
             kde_preflight_done=bool(kde_requested),
+            jetkvm_mirror=bool(device_manifest.get("jetkvm_mirror")) and "jetkvm-mirror" not in skipped,
         )
         return
     package_apply_selected = not selected_tags or bool(
@@ -10909,6 +10939,15 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             if loaded_manifest and loaded_manifest["profile"] == profile["name"]:
                 device_manifest = loaded_manifest
     failures = 0
+    if device_manifest.get("jetkvm_mirror"):
+        inherit_graphical_session_environment()
+        current = run([str(ROOT / "scripts/jetkvm-mirror"), "--check"], check=False, capture=True)
+        active = run(["systemctl", "--user", "is-active", "--quiet", "dot-jetkvm-mirror.service"], check=False)
+        failures += not doctor_check(
+            "JetKVM mirror",
+            not (configure_jetkvm_mirror(True) or active.returncode or current.returncode),
+            current.stdout.strip() or (current.stderr.strip() or "display check failed").splitlines()[-1],
+        )
     expected_platform = {
         "kubuntu-laptop": "linux",
         "kubuntu-desktop": "linux",

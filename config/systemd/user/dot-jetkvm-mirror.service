@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep JetKVM mirrored to the desk monitor
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=%h/.local/bin/dot-jetkvm-mirror --watch
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
