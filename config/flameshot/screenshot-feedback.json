@@ -1,0 +1,14 @@
+{
+  "style": "glow",
+  "styles": {
+    "glow": {
+      "color": "#84BDFF",
+      "edge": "all",
+      "duration": 450,
+      "thickness": 5,
+      "notification": false,
+      "sound": false
+    }
+  },
+  "reduced": false
+}

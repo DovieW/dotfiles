@@ -2854,6 +2854,24 @@ def configure_repository_hooks() -> int:
     return 1
 
 
+def seed_screenshot_feedback(check: bool) -> int:
+    # Desktop Mods owns this editable preference after the first install.
+    path = Path.home() / ".config/mods/screenshot-feedback.json"
+    if path.is_symlink() or path.exists():
+        return 0
+    if check:
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent) as temp:
+        temp.write((ROOT / "config/flameshot/screenshot-feedback.json").read_bytes())
+        temp.flush()
+        try:
+            os.link(temp.name, path)
+        except FileExistsError:
+            return 0
+    return 1
+
+
 def configure_jetkvm_mirror(check: bool) -> int:
     unit = "dot-jetkvm-mirror.service"
     files = {
@@ -3188,6 +3206,7 @@ def apply_direct(
             if not check:
                 atomic_bytes(marker, b"", 0o600)
     if features.get("kde") and selected("screenshots", "kde"):
+        changes += seed_screenshot_feedback(check)
         if features.get("luna_ocr"):
             run([str(ROOT / "scripts/install-luna-ocr"), "--ensure"], cwd=ROOT)
         screenshot_mappings = {
