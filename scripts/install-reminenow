@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bootstrap a reviewed desktop revision. Leave independently updated builds alone.
 set -euo pipefail
-revision=80873541267c3d6f18c7f66d708593a56c0f8f6d
+revision=c94023eb915decb68230692d6cefb52311fe6307
 root=$(cd "$(dirname "$0")/.." && pwd)
 client="$HOME/.local/bin/reminenow"
 desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/io.github.doview.Reminenow.desktop"
