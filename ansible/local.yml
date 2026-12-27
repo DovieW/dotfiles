@@ -923,6 +923,31 @@
         - not ansible_check_mode
       tags: [config, nvim]
 
+    - name: Configure Kamoso photo storage
+      when: dot_profile in ["kubuntu-desktop", "kubuntu-laptop"]
+      tags: [config, kde, kamoso]
+      vars:
+        camera_dir: "{{ ansible_facts.env.HOME }}/Pictures/Camera"
+        camera_url: "file://{{ camera_dir }}"
+      block:
+        - name: Create the camera photo directory
+          ansible.builtin.file:
+            path: "{{ camera_dir }}"
+            mode: "0700"
+            state: directory
+
+        - name: Read the Kamoso photo destination
+          ansible.builtin.command: kreadconfig6 --file kamosorc --group General --key saveUrl
+          register: kamoso_photo_url
+          changed_when: false
+          check_mode: false
+
+        - name: Save Kamoso photos in Pictures/Camera
+          ansible.builtin.command:
+            argv: [kwriteconfig6, --file, kamosorc, --group, General, --key, saveUrl, "{{ camera_url }}"]
+          when: kamoso_photo_url.stdout != camera_url and not ansible_check_mode
+          changed_when: true
+
     - name: Create the InputActions configuration directory
       ansible.builtin.file:
         path: "{{ ansible_facts.env.HOME }}/.config/inputactions"
