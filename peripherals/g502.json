@@ -1,0 +1,11 @@
+{
+  "profile": 1,
+  "rate_hz": 1000,
+  "dpi": 1600,
+  "dpi_steps": [400, 800, 1600, 3200, 6400],
+  "buttons": [
+    "button 1", "button 2", "button 3", "button 4", "button 5",
+    "resolution-alternate", "resolution-down", "resolution-up", null,
+    "wheel-right", "wheel-left"
+  ]
+}

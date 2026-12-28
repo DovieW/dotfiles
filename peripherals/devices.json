@@ -1,0 +1,24 @@
+{
+  "g502": {
+    "name": "Logitech G502 LIGHTSPEED",
+    "hid": ["0003:046d:407f", "0003:046d:c08d"],
+    "ratbag": "Logitech G502"
+  },
+  "g604": {
+    "name": "Logitech G604",
+    "hid": ["0003:046d:4085", "0005:046d:b024"],
+    "ratbag": "Logitech G604"
+  },
+  "q3-he": {
+    "name": "Keychron Q3 HE ANSI encoder",
+    "hid": ["0003:3434:0b30"]
+  },
+  "voyager": {
+    "name": "ZSA Voyager",
+    "hid": ["0003:3297:1977"]
+  },
+  "syntax": {
+    "name": "Syntax Macropad (W909 candidate)",
+    "hid": ["0003:b6a4:4100", "0003:36a4:4100"]
+  }
+}

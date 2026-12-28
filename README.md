@@ -25,6 +25,8 @@ full declarative operating system. It manages the everyday details that are
 otherwise easy to forget: packages, shells, Git, editors, terminals, desktop
 behavior, credentials, services, updates, and recovery.
 
+See [peripherals](peripherals/README.md) for Linux input devices and configuration baselines.
+
 The interface is `dotfiles`, a single cross-platform command with an fzf command
 palette:
 
