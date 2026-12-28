@@ -1,0 +1,50 @@
+---
+- name: Create root-owned Chrome launcher directories
+  become: true
+  ansible.builtin.file:
+    path: "/usr/local/libexec/dotfiles/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [config/chromium, scripts]
+
+- name: Install the Chrome launcher and helpers outside the user checkout
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/{{ item.src }}"
+    dest: "/usr/local/libexec/dotfiles/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - src: config/chromium/open_chrome_tabs.py
+      dest: config/chromium/open_chrome_tabs.py
+    - src: scripts/configure-native-frames
+      dest: scripts/configure-native-frames
+    - src: >-
+        config/chromium/google-chrome-stable{{
+        '' if dot_profile_data.features.factory_display_profile | default(false) else '-default' }}
+      dest: config/chromium/google-chrome
+
+- name: Read the Chrome alternatives group
+  ansible.builtin.command: update-alternatives --query google-chrome
+  register: chrome_alternatives
+  check_mode: false
+  changed_when: false
+  failed_when: chrome_alternatives.rc != 0 and not ansible_check_mode
+
+- name: Register the managed launcher above Chrome stable in automatic mode
+  become: true
+  ansible.builtin.command:
+    argv:
+      - update-alternatives
+      - --install
+      - /usr/bin/google-chrome
+      - google-chrome
+      - /usr/local/libexec/dotfiles/config/chromium/google-chrome
+      - "250"
+  when: >-
+    'Alternative: /usr/local/libexec/dotfiles/config/chromium/google-chrome'
+    not in chrome_alternatives.stdout_lines
+  changed_when: true

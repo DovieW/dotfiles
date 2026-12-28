@@ -363,6 +363,24 @@ The default Chrome launcher also disables `WaylandWpColorManagerV1` on the
 Kubuntu desktop to work around washed-out SDR colors. This does not enable the
 laptop's OLED display policy or change the desktop monitor's color settings.
 
+On Kubuntu, use `google-chrome` or `/usr/bin/google-chrome` for automation.
+The `chrome-launcher` Ansible tag registers a root-owned launcher with Debian
+alternatives at priority 250, above Google's 200. Manual selections are
+preserved. The package-owned stable executable remains the final launch target.
+To undo this selection, run
+`sudo update-alternatives --remove google-chrome /usr/local/libexec/dotfiles/config/chromium/google-chrome`
+and skip the launcher task on future applies.
+
+For HTTP(S) and local file URLs with optional `--new-window` or `--new-tab`,
+the launcher checks the profile's live Chrome PID and loopback listener before
+asking DevTools to create tabs. Chrome may ask for debugging permission.
+It never enables debugging or attaches to existing tabs. If an advertised
+endpoint fails, the request stops to avoid a duplicate launch or Chrome's
+unresponsive-process kill timeout. Without a running Chrome or an advertised
+endpoint, normal Chrome startup and forwarding still apply. KDE uses the
+managed `google-chrome-stable` name for regular interactive launches.
+Incognito, explicit profiles and other special flags retain native behavior.
+
 Performance policy uses performance on AC, balanced on battery, and power-saver
 at low battery. Display brightness remains under manual control, including at
 20% charge or below and across charging, battery, and lid transitions.

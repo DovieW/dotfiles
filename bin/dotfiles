@@ -4503,6 +4503,8 @@ def _cmd_apply(args: argparse.Namespace) -> None:
         selected_tags
         & {
             "packages",
+            "chrome",
+            "chrome-launcher",
             "ghostty",
             "file-manager",
             "jetkvm",

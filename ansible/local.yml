@@ -405,6 +405,11 @@
       when: dot_profile_data.features.google_chrome | default(false)
       tags: [packages, chrome, app-updates]
 
+    - name: Route Chrome automation through the managed launcher
+      ansible.builtin.import_tasks: tasks/chrome-launcher.yml
+      when: dot_profile_data.features.google_chrome | default(false)
+      tags: [packages, chrome, chrome-launcher, app-updates]
+
     - name: Configure the direct-insertion Emoji picker
       ansible.builtin.include_tasks:
         file: tasks/emoji-picker.yml
