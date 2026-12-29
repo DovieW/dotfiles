@@ -363,6 +363,10 @@ The default Chrome launcher also disables `WaylandWpColorManagerV1` on the
 Kubuntu desktop to work around washed-out SDR colors. This does not enable the
 laptop's OLED display policy or change the desktop monitor's color settings.
 
+Both interactive launchers pass `--force-prefers-no-reduced-motion` so sites
+can animate even when desktop animations are off. This applies from the next
+full Chrome start. Sites may still provide their own motion controls.
+
 On Kubuntu, use `google-chrome` or `/usr/bin/google-chrome` for automation.
 The `chrome-launcher` Ansible tag registers a root-owned launcher with Debian
 alternatives at priority 250, above Google's 200. Manual selections are

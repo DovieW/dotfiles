@@ -29,6 +29,7 @@ fi
 #
 # Select KDE Wallet explicitly for shells without Plasma session variables.
 exec /usr/bin/google-chrome-stable \
+  --force-prefers-no-reduced-motion \
   --password-store=kwallet6 \
   --disable-features=WaylandWpColorManagerV1 \
   "$@"

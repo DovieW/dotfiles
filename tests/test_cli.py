@@ -4341,6 +4341,8 @@ else:
         self.assertIn(".local/bin/google-chrome-stable", cli)
         self.assertIn("scripts/configure-native-frames", chrome_wrapper)
         self.assertIn('"$frame_tool" --ensure', chrome_wrapper)
+        for launcher in (chrome_wrapper, default_chrome_wrapper):
+            self.assertIn("--force-prefers-no-reduced-motion", launcher)
         self.assertIn("--password-store=kwallet6", chrome_wrapper)
         self.assertIn("--password-store=kwallet6", default_chrome_wrapper)
         self.assertIn("scripts/configure-native-frames", default_chrome_wrapper)
