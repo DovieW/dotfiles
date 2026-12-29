@@ -14,7 +14,6 @@
     "krdp_server": true,
     "lid_power_saver": false,
     "nvidia_driver": false,
-    "screenshot_autosave": true,
     "nvidia_dynamic_boost": false,
     "touchpad_jump_workaround": false
   },

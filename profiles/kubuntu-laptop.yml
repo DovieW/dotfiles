@@ -21,6 +21,7 @@
     "codex_remote_control": true,
     "codex_remote_control_mode": "headless",
     "copyq": true,
+    "screenshot_autosave": true,
     "crash_recovery": true,
     "diagnostics": true,
     "copilot_right_control": true,
