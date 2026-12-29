@@ -1,5 +1,5 @@
 var managedOptions = {
-    maxitems: 1100,
+    maxitems: 100000,
     clipboard_mime_size_limit: 'text/uri-list.*:512K;(text/html|text/rtf|application/rtf).*:2M;text/.*:1M;image/.*:100M;.*:4M',
     clipboard_tab: 'Clipboard',
     hide_tabs: false,

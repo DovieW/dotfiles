@@ -4622,7 +4622,7 @@ else:
                         copyq_tasks.index("name: ydotool.service"))
         self.assertIn("wl-clipboard", profile["packages"]["apt"])
         self.assertIn("['Clipboard', 'Snippets', 'Prompts', 'Notes']", copyq)
-        self.assertIn("maxitems: 1100", copyq)
+        self.assertIn("maxitems: 100000", copyq)
         self.assertIn("text/uri-list.*:512K;(text/html|text/rtf|application/rtf).*:2M;text/.*:1M;image/.*:100M;.*:4M", copyq)
         self.assertIn("autostart: false", copyq)
         self.assertNotIn("Emoji", copyq)

@@ -434,6 +434,9 @@ Apply with `dotfiles apply --profile <profile> --tags clipboard` on either machi
 A path on one computer is not accessible to a chat hosted on the other: use
 Herdr's Ctrl-V image bridge for remote panes in either direction.
 
+CopyQ defaults to 100,000 history items per tab. Provisioning preserves larger
+limits and explicit Desktop Mods preferences.
+
 CopyQ limits newly captured data per format: 512 KiB for URI lists, 2 MiB for
 HTML and RTF, 1 MiB for other text, 100 MiB for images, and 4 MiB for other
 formats. Existing history is retained. The clipboard profile creates Snippets,
