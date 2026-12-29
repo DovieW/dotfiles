@@ -201,7 +201,9 @@ to catch missed events. The saved settings can report mirroring while
 Wayland exposes overlapping screens with separate password fields.
 
 The helper reads the monitor names from EDID on each check. With just the
-primary Gigabyte M32U and JetKVM v1 active, it uses KDE's mirror command.
+primary Gigabyte M32U and either `JetKVM v1` or `JetKVM Guest` active, it
+uses KDE's mirror command. The same KVM can report either name as its
+display profile changes.
 It preserves resolution, refresh rate and scaling. It never enables a
 disabled output. If the desk display is off, a sole JetKVM stays usable.
 Recheck the names when replacing hardware. To use an extended layout,

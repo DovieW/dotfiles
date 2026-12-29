@@ -28,7 +28,7 @@ def pair(outputs, identify=model):
         return None
     by_model = {identify(o["name"]): o for o in active}
     source = by_model.get("Gigabyte M32U")
-    sink = by_model.get("JetKVM v1")
+    sink = by_model.get("JetKVM v1") or by_model.get("JetKVM Guest")
     if not source or not sink or source["replicationSource"] or source["priority"] != 1:
         return None
     return source, sink

@@ -29,6 +29,14 @@ class MirrorTests(unittest.TestCase):
         ]:
             self.assertIsNone(pair(outputs, self.identify))
 
+    def test_guest_profile_matches_only_the_observed_name(self):
+        pair = self.module["pair"]
+        names = {"DP-5": "Gigabyte M32U", "HDMI-A-2": "JetKVM Guest"}
+        outputs = [self.source, self.sink]
+        self.assertEqual(pair(outputs, names.get), (self.source, self.sink))
+        names["HDMI-A-2"] = "JetKVM Guest Other"
+        self.assertIsNone(pair(outputs, names.get))
+
     def test_edid_model_ignores_serial_and_fails_closed_on_corrupt_data(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/"edid"
