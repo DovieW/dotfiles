@@ -460,7 +460,7 @@
 
     - name: Resolve latest stable external Debian packages
       ansible.builtin.command:
-        argv: ["{{ dot_repo }}/scripts/fetch-external-deb", "{{ item }}"]
+        argv: ["{{ dot_repo }}/scripts/fetch-external-deb", "{{ item }}", --if-newer]
       register: dot_external_deb_downloads
       changed_when: false
       check_mode: false
@@ -476,7 +476,7 @@
         deb: "{{ item.stdout }}"
         state: present
       loop: "{{ dot_external_deb_downloads.results | default([]) }}"
-      when: not item.skipped | default(false)
+      when: item.stdout | default('') | length > 0
       tags: [packages, app-updates]
 
     - name: Provision database client helpers

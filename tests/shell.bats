@@ -940,3 +940,32 @@ STUB
     -ic '[[ $PROMPT_COMMAND == "__dot_bash_prompt_command;__zoxide_hook" ]]'
   [ "$status" -eq 0 ]
 }
+
+@test "external deb provisioning skips equal and newer installed packages" {
+  export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache"
+  export PATH="$BATS_TEST_TMPDIR:$PATH"
+  local resolver="$BATS_TEST_DIRNAME/../scripts/fetch-external-deb"
+  local asset="$XDG_CACHE_HOME/dotfiles/debs/Bitwarden-2.0-amd64.deb"
+  mkdir -p "$(dirname "$asset")"
+  printf test >"$asset"
+  export DIGEST
+  DIGEST=$(sha256sum "$asset" | cut -d' ' -f1)
+  cat >"$BATS_TEST_TMPDIR/gh" <<'SH'
+#!/bin/sh
+echo '[{"assets":[{"name":"Bitwarden-2.0-amd64.deb","digest":"sha256:'"$DIGEST"'"}]}]'
+SH
+  printf '#!/bin/sh\necho 2.0\n' >"$BATS_TEST_TMPDIR/dpkg-deb"
+  printf '#!/bin/sh\necho "$INSTALLED"\n' >"$BATS_TEST_TMPDIR/dpkg-query"
+  chmod +x "$BATS_TEST_TMPDIR"/{gh,dpkg-deb,dpkg-query}
+  for version in 2.0 2.1 1:1.0; do
+    run env INSTALLED="installed $version" "$resolver" bitwarden --if-newer
+    [ "$status" -eq 0 ] && [ -z "$output" ] || return 1
+  done
+  for state in "installed 1.9" "config-files 2.0" ""; do
+    run env INSTALLED="$state" "$resolver" bitwarden --if-newer
+    [ "$status" -eq 0 ] && [ "$output" = "$asset" ] || return 1
+  done
+  run env INSTALLED="installed 2.1" "$resolver" bitwarden
+  [ "$status" -eq 0 ]
+  [ "$output" = "$asset" ]
+}
