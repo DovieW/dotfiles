@@ -19,6 +19,7 @@ class PanelWidgets(unittest.TestCase):
                              str(profile["show_date"]).lower())
             tasks = prefs["org.kde.plasma.icontasks"]["General"]
             self.assertEqual(tasks["sortingStrategy"], "1")
+            self.assertEqual(tasks["unhideOnAttention"], "false")
             self.assertEqual(tasks["showOnlyCurrentDesktop"], "true")
             self.assertNotIn("launchers", tasks)
             self.assertEqual(prefs["org.kde.plasma.battery"]["General"]["showPercentage"], "true")

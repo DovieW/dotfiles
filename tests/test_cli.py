@@ -3898,7 +3898,6 @@ else:
         ).read_text()
 
         self.assertNotIn("demandsAttention", script)
-        self.assertIn('unhideOnAttention: "false"', cli)
 
         self.assertIn("dot-window-desktopEnabled=true", kwin)
         self.assertIn(
