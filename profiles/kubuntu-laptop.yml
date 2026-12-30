@@ -130,7 +130,31 @@
     "brew": ["freerdp", "lazydocker", "lazygit", "tailcat"],
     "npm": ["@github/copilot", "@opencode/cli", "@slidev/cli"],
     "bun": ["@stephendolan/ynab-cli"],
-    "deb": ["bitwarden", "filmcraft", "obsidian", "teams-for-linux"],
+    "deb": [
+      "anicraft",
+      "artcraft-launcher",
+      "bitwarden",
+      "cadcraft",
+      "craft-anything",
+      "deckcraft",
+      "designcraft",
+      "effectcraft",
+      "figcraft",
+      "filmcraft",
+      "gridcraft",
+      "lightcraft",
+      "materialcraft",
+      "obsidian",
+      "pdfcraft",
+      "photocraft",
+      "solidcraft",
+      "soundcraft",
+      "stencilcraft",
+      "teams-for-linux",
+      "texturecraft",
+      "vectorcraft",
+      "wordcraft"
+    ],
     "snap": []
   }
 }

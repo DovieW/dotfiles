@@ -35,6 +35,139 @@
       "tag_glob": "v*",
       "tag_regex": "^v[0-9.]+$",
       "asset_regex": "^teams-for-linux_[0-9.]+_amd64\\.deb$"
+    },
+    "anicraft": {
+      "channel": "stable",
+      "source": "storytold/anicraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^anicraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "artcraft-launcher": {
+      "channel": "stable",
+      "source": "storytold/craft-launcher",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^artcraft-launcher-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "cadcraft": {
+      "channel": "stable",
+      "source": "storytold/cadcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^cadcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "craft-anything": {
+      "channel": "stable",
+      "source": "storytold/craft-anything",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^craft-anything-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "deckcraft": {
+      "channel": "stable",
+      "source": "storytold/deckcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^deckcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "designcraft": {
+      "channel": "stable",
+      "source": "storytold/designcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^designcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "effectcraft": {
+      "channel": "stable",
+      "source": "storytold/effectcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^effectcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "figcraft": {
+      "channel": "stable",
+      "source": "storytold/figcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^figcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "gridcraft": {
+      "channel": "stable",
+      "source": "storytold/gridcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^gridcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "lightcraft": {
+      "channel": "stable",
+      "source": "storytold/lightcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^lightcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "materialcraft": {
+      "channel": "stable",
+      "source": "storytold/materialcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^materialcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "pdfcraft": {
+      "channel": "stable",
+      "source": "storytold/pdfcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^pdfcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "photocraft": {
+      "channel": "stable",
+      "source": "storytold/photocraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^photocraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "solidcraft": {
+      "channel": "stable",
+      "source": "tangency-labs/solidcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^solidcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "soundcraft": {
+      "channel": "stable",
+      "source": "storytold/soundcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^soundcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "stencilcraft": {
+      "channel": "stable",
+      "source": "storytold/stencilcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^stencilcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "texturecraft": {
+      "channel": "stable",
+      "source": "storytold/texturecraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^texturecraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "vectorcraft": {
+      "channel": "stable",
+      "source": "storytold/vectorcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^vectorcraft-[0-9.]+-linux-x86_64\\.deb$"
+    },
+    "wordcraft": {
+      "channel": "stable",
+      "source": "storytold/wordcraft",
+      "tag_glob": "v*",
+      "tag_regex": "^v[0-9.]+$",
+      "asset_regex": "^wordcraft-[0-9.]+-linux-x86_64\\.deb$"
     }
   }
 }

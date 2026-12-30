@@ -470,6 +470,24 @@
         - (dot_profile_data.packages.deb | default([]) | length) > 0
       tags: [packages, app-updates]
 
+    # StencilCraft's maintainer script honors an existing disabled source.
+    - name: Keep Craft updates with the external Debian package resolver
+      become: true
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/artcraft.sources
+        force: false
+        mode: "0644"
+        content: |
+          Enabled: no
+          Types: deb
+          URIs: https://getartcraft.com/apt
+          Suites: stable
+          Components: main
+          Architectures: amd64
+          Signed-By: /etc/apt/keyrings/artcraft.gpg
+      when: '"stencilcraft" in (dot_profile_data.packages.deb | default([]))'
+      tags: [packages, app-updates]
+
     - name: Install latest stable external Debian packages
       become: true
       ansible.builtin.apt:
