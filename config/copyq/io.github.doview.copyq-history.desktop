@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Clipboard History
-Comment=Search clipboard history with CopyQ
-Exec=dot-copyq-history
+Comment=Search clipboard history with clipq
+Exec=systemctl --user start dot-copyq-history.service
 Icon=edit-paste
 Terminal=false
 NoDisplay=true

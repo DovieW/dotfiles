@@ -3115,7 +3115,10 @@ def apply_direct(
                 check=False,
             )
     if features.get("copyq") and selected("clipboard", "safe-keystroke-paste"):
+        install = run([str(ROOT / "scripts/install-clipq"), "--check" if check else "--ensure"], capture=True)
+        changes += int(install.stdout.startswith("CHANGED "))
         copyq_mappings = {
+            ROOT / "config/systemd/user/dot-clipq.service": Path.home() / ".config/systemd/user/dot-clipq.service",
             ROOT / "scripts/dot-paste-image-path": Path.home() / ".local/bin/dot-paste-image-path",
             ROOT / "config/systemd/user/dot-paste-image-path.service": Path.home() / ".config/systemd/user/dot-paste-image-path.service",
             ROOT / "scripts/dot-safe-keystroke-paste": Path.home() / ".local/bin/dot-safe-keystroke-paste",
@@ -3158,6 +3161,16 @@ def apply_direct(
                 changes += 1
         if command_exists("systemctl"):
             run(["systemctl", "--user", "daemon-reload"])
+            clipq_unit = "dot-clipq.service"
+            if not check and run(["systemctl", "--user", "is-enabled", "--quiet", clipq_unit], check=False).returncode:
+                run(["systemctl", "--user", "enable", clipq_unit])
+                changes += 1
+            if not check and os.environ.get("WAYLAND_DISPLAY"):
+                if run(["systemctl", "--user", "is-active", "--quiet", clipq_unit], check=False).returncode:
+                    run(["systemctl", "--user", "start", clipq_unit])
+                    changes += 1
+                elif install.stdout.startswith("CHANGED "):
+                    run(["systemctl", "--user", "restart", clipq_unit])
             copyq_unit = "dot-copyq.service"
             systemd_user = Path.home() / ".config/systemd/user"
             desired_wants = (
@@ -7318,6 +7331,9 @@ def cmd_clipboard(args: argparse.Namespace) -> None:
     action = getattr(args, "clipboard_action", "status")
     profile = getattr(args, "profile", None) or update_profile(None)
     if action == "status":
+        run([str(ROOT / "scripts/install-clipq"), "--check"])
+        run(["systemctl", "--user", "is-enabled", "--quiet", "dot-clipq.service"])
+        run([str(Path.home() / ".local/bin/clipq"), "status"])
         run([str(ROOT / "scripts/install-copyq"), "--check"])
         run([str(ROOT / "scripts/configure-copyq"), "--check"])
         run([str(ROOT / "scripts/install-emoji-picker"), "--check"])
@@ -7343,7 +7359,7 @@ def cmd_clipboard(args: argparse.Namespace) -> None:
             )
         print(f"Clipboard shortcuts: {shortcuts_detail}.")
     elif action == "history":
-        run([str(Path.home() / ".local/bin/dot-copyq-history")])
+        run(["systemctl", "--user", "restart", "dot-copyq-history.service"])
     elif action == "emoji":
         runtime_ok, runtime_detail = emoji_picker_runtime()
         if not runtime_ok:

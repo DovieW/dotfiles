@@ -1,0 +1,15 @@
+[Unit]
+Description=clipq background clipboard recorder
+PartOf=graphical-session.target
+After=graphical-session-pre.target plasma-kwin_wayland.service
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/clipq --background
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

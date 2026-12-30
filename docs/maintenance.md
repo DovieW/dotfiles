@@ -420,7 +420,7 @@ The shortcut validates and writes PNG bytes directly and converts other image
 formats to PNG. It reuses existing files by content hash and recreates missing
 ones on demand. Distinct images get distinct paths for chat attachments.
 If the current clipboard has no image, the shortcut reads the
-newest image from CopyQ’s Clipboard history, skipping text entries without
+newest image from clipq history, skipping text entries without
 selecting or reordering items. It types that path plus a space into the focused
 application. It does not press Enter or replace the clipboard. It waits for
 physical modifier keys to be released before typing;
@@ -428,13 +428,18 @@ holding the shortcut for over ten seconds cancels insertion. Duplicate
 activations while it is running are ignored. This is useful for local Codex panes
 whose persistent server lacks desktop clipboard access. Files remain available
 until system temporary-file cleanup. If neither the clipboard nor available
-CopyQ history contains an image, the shortcut shows a notification.
+clipq history contains an image, the shortcut shows a notification.
 `dot-paste-image-path --check` checks readiness without saving or typing.
 Apply with `dotfiles apply --profile <profile> --tags clipboard` on either machine.
 A path on one computer is not accessible to a chat hosted on the other: use
 Herdr's Ctrl-V image bridge for remote panes in either direction.
 
-CopyQ defaults to 100,000 history items per tab. Provisioning preserves larger
+The primary picker and recorder is clipq. The managed service `dot-clipq.service`
+starts at graphical login. The legacy KWin action IDs and `dot-copyq-history.service`
+remain for shortcut compatibility. That service opens clipq in normal sessions.
+Desktop Mods 0.6.12 and later use clipq for image history when available.
+
+The secondary recorder CopyQ defaults to 100,000 history items per tab. Provisioning preserves larger
 limits and explicit Desktop Mods preferences.
 
 CopyQ limits newly captured data per format: 512 KiB for URI lists, 2 MiB for
@@ -444,6 +449,10 @@ Prompts, and Notes once per CopyQ profile. Later applies respect edits to
 those tabs.
 
 ### CopyQ during a presentation
+
+Pause clipq and close its picker before presenting. Managed presentation
+mode only isolates CopyQ. It overrides the history shortcut until the
+presentation ends. Resume clipq afterwards.
 
 From the dotfiles checkout, run `scripts/copyq-presentation start` on the
 computer giving the talk. The history shortcuts open a separate CopyQ profile

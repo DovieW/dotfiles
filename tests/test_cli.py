@@ -4648,11 +4648,14 @@ else:
         self.assertIn("dot-emoji-picker.service", clipboard_script)
         self.assertIn('"RestartUnit"', clipboard_script)
         self.assertIn('"dot-paste-image-path.service", "fail"', clipboard_script)
-        self.assertIn('${XDG_BIN_HOME:-$HOME/.local/bin}/copyq', history_script)
-        self.assertIn("systemctl --user start dot-copyq.service", history_script)
-        self.assertNotIn('"$copyq_bin" hide', history_script)
-        self.assertIn('"$copyq_bin" show Clipboard', history_script)
-        self.assertNotIn("--start-server", history_script)
+        self.assertIn('window.resourceClass === "clipq"', clipboard_script)
+        self.assertNotIn('com.github.hluk.copyq', clipboard_script)
+        self.assertIn('systemctl --user start dot-clipq.service', history_script)
+        self.assertIn('exec "$clipq" show', history_script)
+        self.assertNotIn('dot-copyq.service', history_script)
+        recorder = (ROOT / "config/systemd/user/dot-clipq.service").read_text()
+        self.assertIn('clipq --background', recorder)
+        self.assertIn('WantedBy=graphical-session.target', recorder)
         self.assertIn("Type=forking", copyq_service)
         self.assertIn("Restart=on-failure", copyq_service)
         self.assertIn("ExecStartPre=-%h/.local/bin/copyq exit", copyq_service)
@@ -4663,7 +4666,7 @@ else:
         self.assertNotIn("WantedBy=default.target", copyq_service)
         self.assertFalse((ROOT / "config/copyq/copyq.desktop").exists())
         self.assertIn(
-            "Exec=systemctl --user start dot-copyq-history.service",
+            "Exec=copyq show Clipboard",
             copyq_desktop,
         )
         self.assertIn("jockel09/emoji-picker", installer)

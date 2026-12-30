@@ -2,8 +2,8 @@
 Type=Application
 Name=CopyQ
 GenericName=Clipboard Manager
-Comment=Open the managed clipboard history
-Exec=systemctl --user start dot-copyq-history.service
+Comment=Open secondary CopyQ history
+Exec=copyq show Clipboard
 Icon=copyq
 Terminal=false
 StartupNotify=false

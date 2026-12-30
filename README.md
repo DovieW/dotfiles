@@ -203,7 +203,7 @@ dotfiles doctor --profile kubuntu-laptop
 dotfiles save                           # fzf review → test → signed commit → push
 dotfiles apply --profile kubuntu-laptop
 dotfiles panel                          # choose a native Plasma taskbar profile
-dotfiles clipboard                     # verify CopyQ history and Emoji Picker
+dotfiles clipboard                     # verify clipq, secondary CopyQ and Emoji Picker
 dotfiles repos sync --profile kubuntu-laptop
 ```
 
@@ -351,11 +351,15 @@ current list. The popup never launches Codex or changes its configuration.
 
 ### Clipboard and emoji that behave naturally
 
-CopyQ replaces Klipper for searchable clipboard history. `Meta+V` opens the
-picker and Enter pastes the selected item. The picker remembers searches,
-shows single-line previews, and supports Vi navigation. Clipboard is the
-automatic history tab. Snippets, Prompts, and Notes are created once for
-items you want to organize yourself.
+On KDE, **Meta+V** and **Ctrl+Grave** open clipq. Choose a clip with
+Enter, then paste with Ctrl+V. The user service starts recording at login
+without opening the picker. Use `clipq status` to check it and `clipq review`
+to review possible secrets. clipq stores unencrypted history indefinitely.
+
+CopyQ records independently in the background. Its own app launcher opens
+the secondary history. Deleting clips and filtering secrets in clipq have
+no effect on CopyQ. See [maintenance](docs/maintenance.md) for presentation
+and backup behavior.
 
 Choose the Print Screen target in **Instant Menu → Displays**. Alt+Print
 and Meta+Print copy the active window. Meta+Shift+S copies a selected region.

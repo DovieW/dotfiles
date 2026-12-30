@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Keep a user installation separate from CopyQ and its existing history.
+set -euo pipefail
+version=0.1.1
+digest=316afd078064985b2be63bc6c9b350b558858f300360718fb0e23eb1d0764f99
+binary=65971e881cf4f37454579308e24ba8d20f1defbe257ecbdf7edced40cb00aef6
+target="$HOME/.local/bin/clipq"
+entry="$HOME/.local/share/applications/clipq.desktop"
+mode=${1:---ensure}
+case "$mode" in --ensure|--check) ;; *) exit 2 ;; esac
+if [[ -x "$target" && -f "$entry" ]]; then
+  current=$("$target" --version)
+  if [[ "$current" == "clipq $version" ]] && echo "$binary  $target" | sha256sum --status -c -; then
+    echo "clipq $version is installed."
+    exit 0
+  fi
+  if [[ "$current" =~ ^clipq\ ([0-9]+\.[0-9]+\.[0-9]+)$ ]] && dpkg --compare-versions "${BASH_REMATCH[1]}" gt "$version"; then
+    echo "Keeping newer $current."
+    exit 0
+  fi
+fi
+[[ "$mode" == --ensure ]] || { echo "clipq needs installation." >&2; exit 1; }
+umask 077
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+url="https://github.com/DovieW/clipq/releases/download/v$version/clipq_${version}_amd64.deb"
+curl --fail --silent --show-error --location --proto '=https' --retry 2 -o "$tmp/clipq.deb" "$url"
+echo "$digest  $tmp/clipq.deb" | sha256sum --status -c -
+dpkg-deb -x "$tmp/clipq.deb" "$tmp/root"
+src="$tmp/root/usr/bin/clipq"
+echo "$binary  $src" | sha256sum --status -c -
+QT_QPA_PLATFORM=offscreen "$src" --self-test
+mkdir -p "$(dirname "$target")" "$(dirname "$entry")"
+install -m 755 "$src" "$target.new.$$"
+mv -T "$target.new.$$" "$target"
+install -m 644 "$tmp/root/usr/share/applications/clipq.desktop" "$entry"
+echo "CHANGED Installed clipq $version."

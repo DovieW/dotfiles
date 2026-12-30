@@ -9,32 +9,32 @@ function reopenUserUnit(unit) {
     );
 }
 
-var requestedCopyQDesktop = null;
+var requestedClipqDesktop = null;
 var requestedShortcutsDesktop = null;
 
-function isCopyQ(window) {
-    return window.resourceClass === "com.github.hluk.copyq" ||
-        window.desktopFileName === "com.github.hluk.copyq";
+function isClipq(window) {
+    return window.resourceClass === "clipq" ||
+        window.desktopFileName === "clipq";
 }
 
-function focusCopyQ(window) {
-    if (requestedCopyQDesktop !== null) {
-        window.desktops = [requestedCopyQDesktop];
-        workspace.currentDesktop = requestedCopyQDesktop;
-        requestedCopyQDesktop = null;
+function focusClipq(window) {
+    if (requestedClipqDesktop !== null) {
+        window.desktops = [requestedClipqDesktop];
+        workspace.currentDesktop = requestedClipqDesktop;
+        requestedClipqDesktop = null;
     }
     window.minimized = false;
     workspace.raiseWindow(window);
     workspace.activeWindow = window;
 }
 
-function openCopyQ() {
-    requestedCopyQDesktop = workspace.currentDesktop;
+function openClipq() {
+    requestedClipqDesktop = workspace.currentDesktop;
     reopenUserUnit("dot-copyq-history.service");
     var windows = workspace.stackingOrder;
     for (var index = windows.length - 1; index >= 0; index -= 1) {
-        if (isCopyQ(windows[index])) {
-            focusCopyQ(windows[index]);
+        if (isClipq(windows[index])) {
+            focusClipq(windows[index]);
             return;
         }
     }
@@ -44,14 +44,14 @@ registerShortcut(
     "dot-copyq-history-meta",
     "Open Clipboard History (Meta+V)",
     "Meta+V",
-    openCopyQ
+    openClipq
 );
 
 registerShortcut(
     "dot-copyq-history-ctrl",
     "Open Clipboard History (Ctrl+Grave)",
     "Ctrl+`",
-    openCopyQ
+    openClipq
 );
 
 registerShortcut(
@@ -113,7 +113,7 @@ workspace.windowAdded.connect(function (window) {
         workspace.raiseWindow(window);
         workspace.activeWindow = window;
     }
-    if (requestedCopyQDesktop !== null && isCopyQ(window)) {
-        focusCopyQ(window);
+    if (requestedClipqDesktop !== null && isClipq(window)) {
+        focusClipq(window);
     }
 });

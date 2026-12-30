@@ -8,6 +8,12 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Install clipq runtime dependencies
+  become: true
+  ansible.builtin.apt:
+    name: [libqt6widgets6, libqt6sql6-sqlite, libqt6network6, qt6-wayland, curl]
+    state: present
+
 - name: Create the narrow virtual-input authorization group
   become: true
   ansible.builtin.group:

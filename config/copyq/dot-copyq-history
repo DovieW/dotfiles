@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
+# Keep the existing shortcut IDs and service name across upgrades.
 set -euo pipefail
-copyq_bin="${XDG_BIN_HOME:-$HOME/.local/bin}/copyq"
-systemctl --user start dot-copyq.service
-"$copyq_bin" show Clipboard
+clipq="${XDG_BIN_HOME:-$HOME/.local/bin}/clipq"
+systemctl --user start dot-clipq.service
+for _ in {1..30}; do
+  if "$clipq" status >/dev/null 2>&1; then
+    exec "$clipq" show
+  fi
+  sleep 0.1
+done
+echo "clipq did not become ready." >&2
+exit 1

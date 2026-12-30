@@ -1,5 +1,5 @@
 [Unit]
-Description=Open managed CopyQ clipboard history
+Description=Open clipq clipboard history
 
 [Service]
 Type=exec
