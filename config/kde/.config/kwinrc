@@ -38,6 +38,7 @@ squashEnabled=false
 translucencyEnabled=false
 windowapertureEnabled=false
 wobblywindowsEnabled=false
+zoomEnabled=false
 
 [Effect-hidecursor]
 HideOnTyping=true

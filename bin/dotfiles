@@ -115,6 +115,7 @@ KWIN_DISABLED_EFFECTS = (
     "translucency",
     "windowaperture",
     "wobblywindows",
+    "zoom",  # KWin registers a three-finger pinch even with no keyboard shortcut.
 )
 KWIN_ENABLED_EFFECTS = ("hidecursor", "slide")
 KDE_FILES = (

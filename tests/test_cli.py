@@ -3570,6 +3570,7 @@ else:
         self.assertIn('KWIN_ENABLED_EFFECTS = ("hidecursor", "slide")', cli)
         disabled_effects = cli.split("KWIN_DISABLED_EFFECTS = (", 1)[1].split(")", 1)[0]
         self.assertNotIn('"hidecursor"', disabled_effects)
+        self.assertIn('"zoom"', disabled_effects)
         self.assertIn('"window frames"', cli)
         self.assertIn('"native application frames"', cli)
         self.assertIn("configure-native-frames", cli)
@@ -3601,6 +3602,7 @@ else:
             "translucency",
             "windowaperture",
             "wobblywindows",
+            "zoom",
         ):
             self.assertIn(f"{effect}Enabled=false", kwin)
         self.assertIn("ElectricBorderDelay=0", kwin)
