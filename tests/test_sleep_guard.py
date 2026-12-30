@@ -44,16 +44,54 @@ class SleepGuard(unittest.TestCase):
             self.assertEqual(self.api["guard"]("alert"), 0)
             self.assertEqual(run.call_count, 2)
 
-    def test_prepare_only_exits_on_confirmation_and_never_sleeps(self):
-        for answer in ("EXIT", "no"):
-            leave = Mock(return_value=True)
-            with patch.dict(self.env, guard=lambda mode: 0, hibernate_ready=Mock(
-                side_effect=[False, True, True]), exit_bitwarden=leave), patch(
-                "sys.stdin.isatty", return_value=True
-            ), patch("builtins.input", return_value=answer), patch("subprocess.run") as run:
-                self.assertEqual(self.api["prepare"](), int(answer != "EXIT"))
-                self.assertEqual(leave.called, answer == "EXIT")
-                run.assert_not_called()
+    def test_check_cannot_request_sleep(self):
+        for ready in (False, True):
+            with patch.dict(self.env, hibernate_ready=lambda: ready,
+                            request_hibernation=Mock(side_effect=AssertionError)):
+                self.assertEqual(self.api["system_cycle"]("check"), int(not ready))
+                self.assertEqual(self.api["system_cycle"]("other"), 2)
+
+    def test_restore_only_if_running_including_preparation_failure(self):
+        for running in (True, False):
+            with tempfile.TemporaryDirectory() as d, patch.dict(
+                self.env, guard=lambda mode: 0, desktop_pids=lambda: iter([42] if running else []),
+                close_desktop=Mock(side_effect=RuntimeError("failed")), reopen=Mock()
+            ):
+                marker = Path(d) / "reopen"
+                if running:
+                    with self.assertRaises(RuntimeError):
+                        self.api["pause"](marker)
+                else:
+                    self.api["pause"](marker)
+                self.api["restore"](marker)
+                self.api["restore"](marker)
+                self.assertEqual(self.env["reopen"].call_count, int(running))
+
+    def test_timeout_kills_only_revalidated_desktop_process(self):
+        waits = Mock(side_effect=[False, True])
+        with patch.dict(self.env, exit_bitwarden=Mock(), wait_closed=waits,
+                        desktop_pids=Mock(side_effect=[[42, 43], [42], []])), patch(
+            "os.pidfd_open", side_effect=[10, 11]
+        ), patch("os.close"), patch("signal.pidfd_send_signal") as kill:
+            self.api["close_desktop"]()
+            waits.assert_any_call(10)
+            kill.assert_called_once_with(10, 9)
+
+    def test_normal_exit_never_kills(self):
+        with patch.dict(self.env, exit_bitwarden=Mock(), wait_closed=lambda seconds: True), patch(
+            "os.pidfd_open", side_effect=AssertionError
+        ):
+            self.api["close_desktop"]()
+
+    def test_waits_for_logind_before_returning(self):
+        with patch("pathlib.Path.read_text", return_value="freeze mem disk"), patch(
+            "subprocess.run", side_effect=[subprocess.CompletedProcess([], 0),
+                                          subprocess.CompletedProcess([], 0, "b true"),
+                                          subprocess.CompletedProcess([], 0, "b false")]
+        ) as run, patch("time.sleep") as sleep:
+            self.assertEqual(self.api["request_hibernation"](), 0)
+            self.assertEqual(run.call_count, 3)
+            sleep.assert_called_once()
 
     def test_guard_is_required_and_ordered_before_sleep_and_driver_hooks(self):
         unit = (ROOT / "config/systemd/system/dot-nvidia-guard.service").read_text()

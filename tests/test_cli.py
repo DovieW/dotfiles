@@ -1351,18 +1351,18 @@ class DotCliTests(unittest.TestCase):
 
         def fake_systemctl(*arguments, **_kwargs):
             calls.append(arguments)
-            return subprocess.CompletedProcess([], 1 if "hibernate" in arguments else 0, "failed", "")
+            return subprocess.CompletedProcess([], 1 if "dot-managed-hibernate@request.service" in arguments else 0, "failed", "")
 
         with mock.patch.dict(module["hibernate_or_suspend"].__globals__, {"systemctl": fake_systemctl}):
             self.assertEqual(module["hibernate_or_suspend"]("test"), 0)
-        self.assertEqual(calls, [("--no-block", "hibernate"), ("--no-block", "suspend")])
+        self.assertEqual(calls, [("start", "dot-managed-hibernate@request.service"), ("--no-block", "suspend")])
 
     def test_sleep_safety_hibernation_success_does_not_suspend(self):
         module = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))
         command = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
         with mock.patch.dict(module["hibernate_or_suspend"].__globals__, {"systemctl": command}):
             self.assertEqual(module["hibernate_or_suspend"]("test"), 0)
-        command.assert_called_once_with("--no-block", "hibernate")
+        command.assert_called_once_with("start", "dot-managed-hibernate@request.service")
 
     def test_sleep_safety_open_lid_resume_does_not_sleep(self):
         module = runpy.run_path(str(ROOT / "config/power/dot-sleep-safety"))

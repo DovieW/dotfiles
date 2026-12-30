@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -I
 """Check sleep prerequisites without waking a suspended GPU."""
 import json
+import os
+import signal
 import re
 import subprocess
 import sys
@@ -56,14 +58,8 @@ def guard(mode):
 
 
 def exit_bitwarden():
-    # Use the desktop app's own Exit action. Never kill it or unlock the vault.
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            if (proc / "comm").read_text().strip() != "bitwarden-app":
-                continue
-        except OSError:
-            continue
-        target = [f"org.freedesktop.StatusNotifierItem-{proc.name}-1",
+    for pid in sorted(desktop_pids()):
+        target = [f"org.freedesktop.StatusNotifierItem-{pid}-1",
                   "/org/chromium/DbusMenu", "com.canonical.dbusmenu"]
         command = ["/usr/bin/busctl", "--user", "--json=short", "--timeout=3", "call", *target]
         menu = subprocess.run([*command, "GetLayout", "iias", "0", "1", "1", "label"],
@@ -89,31 +85,127 @@ def hibernate_ready():
     return result.returncode == 0 and result.stdout.strip() == 's "yes"'
 
 
-def prepare():
-    if guard("status"):
+def desktop_pids():
+    """Match only this account's packaged Bitwarden Desktop processes."""
+    if os.geteuid() == 0:
+        raise RuntimeError("Desktop management must run as the desktop user")
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc / "comm").read_text().strip() != "bitwarden-app":
+                continue
+            uid = (proc / "status").read_text().split("\nUid:", 1)[1].splitlines()[0].split()
+            argv0 = (proc / "cmdline").read_bytes().split(b"\0", 1)[0]
+            if uid[:2] == [str(os.getuid())] * 2 and argv0.split(b" ", 1)[0] == b"/opt/Bitwarden/bitwarden-app":
+                yield int(proc.name)
+        except (OSError, IndexError, UnicodeError):
+            continue
+
+
+def wait_closed(seconds):
+    end = time.monotonic() + seconds
+    while any(desktop_pids()):
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def close_desktop():
+    try:
+        exit_bitwarden()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        print("Bitwarden Exit unavailable", file=sys.stderr)
+    if wait_closed(10):
+        return
+    print("Bitwarden failed to exit in 10 seconds. Stopping remaining desktop processes.",
+          file=sys.stderr)
+    for pid in list(desktop_pids()):
+        try:
+            # Pin process identity before rechecking it, so PID reuse cannot kill another app.
+            fd = os.pidfd_open(pid)
+            try:
+                if pid in desktop_pids():
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            finally:
+                os.close(fd)
+        except ProcessLookupError:
+            pass
+    if not wait_closed(3):
+        raise RuntimeError("Bitwarden Desktop is still running")
+
+
+def reopen():
+    if any(desktop_pids()):
+        return
+    subprocess.run(["/usr/bin/systemd-run", "--user", "--quiet", "--collect",
+                    "--property=Type=exec", "/opt/Bitwarden/bitwarden-app", "--autostart"],
+                   check=True, timeout=10)
+
+
+def pause(marker):
+    if guard("guard"):
         return 1
-    if not hibernate_ready():
-        print("This will quit Bitwarden Desktop, interrupting its SSH agent. "
-              "Hibernation would save RAM to unencrypted swap. No sleep will be requested.")
-        if not sys.stdin.isatty() or input("Type EXIT to quit Bitwarden and check again: ") != "EXIT":
-            return 1
-        if exit_bitwarden():
-            for _ in range(40):
-                if hibernate_ready():
-                    break
-                time.sleep(0.25)
-    if not hibernate_ready():
-        print("Hibernation still unavailable. Keep the laptop out of its bag.")
-        return 1
-    print("Kernel and logind allow hibernation. No sleep requested. "
-          "Reopening Bitwarden may disable it again.")
+    if any(desktop_pids()):
+        marker.touch(mode=0o600)
+        close_desktop()
     return 0
 
 
+def restore(marker):
+    if marker.exists():
+        reopen()
+        marker.unlink()
+    return 0
+
+
+def request_hibernation():
+    # logind accepts a request asynchronously. Keep Bitwarden out of the
+    # hibernation image until logind completes resume or unwinds a failure.
+    if "disk" not in Path("/sys/power/state").read_text().split():
+        print("Kernel hibernation unavailable after Bitwarden exit", file=sys.stderr)
+        return 1
+    result = subprocess.run(["/usr/bin/systemctl", "--no-ask-password", "hibernate"])
+    if result.returncode:
+        return result.returncode
+    while True:
+        status = subprocess.run(["/usr/bin/busctl", "--timeout=5", "get-property",
+                                 "org.freedesktop.login1", "/org/freedesktop/login1",
+                                 "org.freedesktop.login1.Manager", "PreparingForSleep"],
+                                text=True, capture_output=True, check=True)
+        if status.stdout.strip() == "b false":
+            return 0
+        if status.stdout.strip() != "b true":
+            raise RuntimeError("Unexpected logind sleep state")
+        time.sleep(0.5)
+
+
+def system_cycle(operation):
+    if operation == "check":
+        ready = hibernate_ready()
+        print(f"Hibernation available: {ready}. No sleep requested.")
+        return 0 if ready else 1
+    if operation == "request":
+        return request_hibernation()
+    return 2
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "system-cycle" and os.geteuid() == 0:
+        sys.exit(system_cycle(sys.argv[2]))
     mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode == "prepare-hibernate":
-        sys.exit(prepare())
+    if mode in ("prepare-hibernate", "hibernate"):
+        operation = "check" if mode == "prepare-hibernate" else "request"
+        result = subprocess.run(["/usr/bin/systemctl", "start",
+                                 f"dot-managed-hibernate@{operation}.service"])
+        if operation == "check" and result.returncode == 0:
+            print("Kernel and logind allowed hibernation during the check. No sleep requested.")
+        if result.returncode:
+            subprocess.run(["/usr/bin/notify-send", "--urgency=critical",
+                            "Hibernation request failed", "Keep the laptop ventilated."])
+        sys.exit(result.returncode)
+    if mode in ("pause", "restore"):
+        marker = Path(os.environ["RUNTIME_DIRECTORY"]) / "reopen"
+        sys.exit(pause(marker) if mode == "pause" else restore(marker))
     if mode in ("guard", "alert", "status"):
         sys.exit(guard(mode))
-    sys.exit("Usage: dot-sleep-check {status|prepare-hibernate|guard|alert}")
+    sys.exit("Usage: dot-sleep-check {status|prepare-hibernate|hibernate|guard|alert}")

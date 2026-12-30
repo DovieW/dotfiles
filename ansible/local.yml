@@ -1163,7 +1163,7 @@
 
     - name: Configure sleep prerequisites
       ansible.builtin.import_tasks: tasks/sleep_guard.yml
-      tags: [config, power, sleep_guard]
+      tags: [config, power, sleep_guard, closed_heat]
 
     - name: Create the system sleep-safety directories
       become: true
@@ -1185,7 +1185,7 @@
         dest: /usr/local/libexec/dotfiles/dot-sleep-safety
         mode: "0755"
       when: dot_device_manifest.sleep_safety is defined
-      tags: [config, power, closed_heat]
+      tags: [config, power, closed_heat, sleep_guard]
 
     - name: Install the one-shot Backpack Mode sleep launcher
       become: true
@@ -1275,7 +1275,7 @@
       when:
         - dot_device_manifest.sleep_safety is defined
         - not ansible_check_mode
-      tags: [config, power, closed_heat]
+      tags: [config, power, closed_heat, sleep_guard]
 
     - name: Disable device sleep safety when it is not declared
       become: true

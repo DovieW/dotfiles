@@ -1,0 +1,19 @@
+[Unit]
+Description=Pause Bitwarden Desktop around hibernation (%i)
+After=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/test %i = check -o %i = request
+User={{ ansible_facts.user_id }}
+Environment=XDG_RUNTIME_DIR=/run/user/{{ ansible_facts.user_uid }}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
+RuntimeDirectory=dot-managed-hibernate-%i
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/local/bin/dot-sleep-check pause
+# Only the existing system hibernate request needs elevated privileges.
+ExecStart=+/usr/local/bin/dot-sleep-check system-cycle %i
+# Runs after the oneshot returns, including failed preparations and requests.
+ExecStopPost=/usr/local/bin/dot-sleep-check restore
+TimeoutStartSec=infinity
+TimeoutStopSec=20s

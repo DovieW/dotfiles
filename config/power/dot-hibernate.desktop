@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Hibernate
+Comment=Quit Bitwarden Desktop, hibernate and reopen Bitwarden on resume
+Icon=system-suspend-hibernate
+Exec=/usr/local/bin/dot-sleep-check hibernate
+Terminal=false
+Categories=System;
+Keywords=Hibernate;Sleep;Travel;

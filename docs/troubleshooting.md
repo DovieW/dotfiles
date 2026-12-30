@@ -298,13 +298,24 @@ available. A failed hibernation deadline returns to suspend and starts a new
 deadline.
 The hibernation image is written to this laptop's unencrypted swapfile.
 
-Run `dot-sleep-check prepare-hibernate` in a terminal for a one-time
-capability check. Save vault edits first. Confirming EXIT quits Bitwarden
-Desktop via its tray menu and interrupts its SSH agent. This command neither
-sleeps nor relaunches the app. Reopening Bitwarden can block hibernation again.
-If the check succeeds, test `systemctl hibernate` only after saving work,
-accepting the unencrypted image risk and arranging an attended recovery.
-Never boot another OS against a hibernated volume.
+Use the **Hibernate** application launcher or `dot-sleep-check hibernate`
+for manual hibernation. Ubuntu restricts hibernation for desktop clients.
+The launcher requests the managed system service, which may require local
+administrator authorization. The fifteen-hour timer uses the same service
+automatically. Ordinary suspend leaves Bitwarden running.
+
+Save vault edits first. If Bitwarden Desktop is running, the service requests
+Exit through its tray menu, waits up to ten seconds and force-stops remaining
+matching processes. This can lose unsaved edits and interrupt SSH signing.
+After resume or failure, it relaunches Bitwarden only if previously open.
+The vault may need unlocking. The service never stores a vault password.
+
+Use `dot-sleep-check prepare-hibernate` to exercise the same exit and relaunch
+cycle without sleeping. Check `journalctl -u dot-managed-hibernate@check.service`
+or `journalctl -u dot-managed-hibernate@request.service` for results.
+Hibernation may show as disabled again after Bitwarden reopens.
+Physically test resume on a ventilated desk after saving work and accepting
+the unencrypted image risk. Never boot another OS against a hibernated volume.
 
 Run `dot-sleep-check status` to check NVIDIA versions without waking the GPU.
 A nonzero mismatch blocks normal systemd sleep and hibernation, even on the

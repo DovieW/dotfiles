@@ -116,7 +116,7 @@ def arm_closed_lid_timer(delay: int) -> subprocess.CompletedProcess[str]:
 
 def hibernate_or_suspend(reason: str) -> int:
     logging.critical("requesting hibernation: %s", reason)
-    result = systemctl("--no-block", "hibernate")
+    result = systemctl("start", "dot-managed-hibernate@request.service")
     if result.returncode == 0:
         return 0
     logging.critical("hibernation failed (%s); returning to suspend", result.stdout.strip())

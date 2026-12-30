@@ -7,13 +7,22 @@
     mode: "0755"
   when: dot_device_manifest.sleep_safety is defined
 
-- name: Install NVIDIA sleep dependencies and update notification
+- name: Install manual hibernation launcher
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/power/dot-hibernate.desktop"
+    dest: /usr/local/share/applications/dot-hibernate.desktop
+    mode: "0644"
+  when: dot_device_manifest.sleep_safety is defined
+
+- name: Install sleep dependencies and update notification
   become: true
   ansible.builtin.template:
     src: "{{ dot_repo }}/config/systemd/system/{{ item }}"
     dest: "/etc/systemd/system/{{ item }}"
     mode: "0644"
   loop:
+    - dot-managed-hibernate@.service
     - dot-nvidia-guard.service
     - dot-nvidia-alert.service
     - dot-nvidia-alert.path
@@ -63,6 +72,8 @@
         - /etc/systemd/system/dot-nvidia-guard.service
         - /etc/systemd/system/dot-nvidia-alert.service
         - /etc/systemd/system/dot-nvidia-alert.path
+        - /etc/systemd/system/dot-managed-hibernate@.service
+        - /usr/local/share/applications/dot-hibernate.desktop
         - /usr/local/bin/dot-sleep-check
 
     - name: Refresh sleep dependencies
