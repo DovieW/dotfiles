@@ -1,0 +1,70 @@
+---
+- name: Install sleep prerequisite checker
+  become: true
+  ansible.builtin.copy:
+    src: "{{ dot_repo }}/config/power/dot-sleep-check"
+    dest: /usr/local/bin/dot-sleep-check
+    mode: "0755"
+  when: dot_device_manifest.sleep_safety is defined
+
+- name: Install NVIDIA sleep dependencies and update notification
+  become: true
+  ansible.builtin.template:
+    src: "{{ dot_repo }}/config/systemd/system/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - dot-nvidia-guard.service
+    - dot-nvidia-alert.service
+    - dot-nvidia-alert.path
+  when: dot_device_manifest.sleep_safety is defined
+  register: dot_sleep_guard_units
+
+- name: Enable the prerequisite without starting a sleep transaction
+  become: true
+  ansible.builtin.systemd_service:
+    name: dot-nvidia-guard.service
+    enabled: true
+    daemon_reload: "{{ dot_sleep_guard_units.changed }}"
+  when: dot_device_manifest.sleep_safety is defined and not ansible_check_mode
+
+- name: Watch package transactions for driver changes
+  become: true
+  ansible.builtin.systemd_service:
+    name: dot-nvidia-alert.path
+    enabled: true
+    state: "{{ 'restarted' if dot_sleep_guard_units.changed else 'started' }}"
+  when: dot_device_manifest.sleep_safety is defined and not ansible_check_mode
+
+- name: Inspect installed sleep guard before removing obsolete dependencies
+  ansible.builtin.stat:
+    path: /etc/systemd/system/dot-nvidia-guard.service
+  register: dot_old_guard
+  when: dot_device_manifest.sleep_safety is not defined
+
+- name: Remove guard from computers without a sleep policy
+  become: true
+  when: dot_device_manifest.sleep_safety is not defined and dot_old_guard.stat.exists
+  block:
+    - name: Disable package monitor and sleep requirements
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop:
+        - dot-nvidia-alert.path
+        - dot-nvidia-guard.service
+
+    - name: Remove sleep guard files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/dot-nvidia-guard.service
+        - /etc/systemd/system/dot-nvidia-alert.service
+        - /etc/systemd/system/dot-nvidia-alert.path
+        - /usr/local/bin/dot-sleep-check
+
+    - name: Refresh sleep dependencies
+      ansible.builtin.systemd_service:
+        daemon_reload: true

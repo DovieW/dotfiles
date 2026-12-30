@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for mismatched NVIDIA versions after package changes
+
+[Path]
+PathChanged=/var/lib/dpkg/status
+
+[Install]
+WantedBy=multi-user.target

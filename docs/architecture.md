@@ -402,12 +402,12 @@ not remain in DPMS power-off until the next input event.
 
 The finalized `dovie-ideapad-linux` device adds a system-level transport
 safety policy without changing the shared laptop profile or the desktop. Lid
-closure still does nothing immediately, but five continuous closed hours force
-suspend regardless of AC power, workload, attached displays, or remote
-sessions. Every suspend arms a wake-capable fifteen-hour hibernation deadline.
-Any earlier resume while the lid remains closed hibernates immediately; an
-actual hibernation failure powers the machine off. Opening the lid clears the
-closed timer, and an open laptop still never sleeps automatically. The
+closure immediately limits CPU power and starts a five-hour awake budget.
+The controller requests suspend at the deadline. An earlier wake with the
+lid closed normally retries suspend. The fifteen-hour wake timer requests
+hibernation, falling back to suspend when unavailable. A confirmed NVIDIA
+version mismatch blocks these sleep requests until repaired. The CPU
+temperature protections remain in effect while userspace runs. The
 hibernate image is stored in this machine's existing unencrypted swapfile, an
 explicit device-level security tradeoff.
 

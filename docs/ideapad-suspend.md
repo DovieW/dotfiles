@@ -70,3 +70,27 @@ Keep the independent 100°C emergency shutdown. These CPU thresholds are
 local preferences and cannot establish safe battery or surface temperature.
 Keep vents clear. Sleep before packing. Revisit caps if closed workloads
 are too slow or remain hot. Inspect with `journalctl -u dot-sleep-safety`.
+
+## December 2026 investigation
+
+The active resume partition and offset matched the 64 GiB swapfile. The
+only observed protected memory holder was Bitwarden Desktop. Linux prevents
+hibernation while [secret memory](https://man7.org/linux/man-pages/man2/memfd_secret.2.html)
+is in use. Keep protection enabled and make app exit a deliberate user action.
+
+The IdeaPad exposes an Intel TCO device. Ubuntu blacklists its module and
+there was no registered hardware watchdog. The [Linux 7.0 driver](https://github.com/torvalds/linux/blob/v7.0/drivers/watchdog/iTCO_wdt.c#L557-L597)
+stops an active watchdog during S0 suspend. Enabling it could introduce hard
+resets and still leave the suspended interval uncovered. Revisit only with
+hardware that demonstrably covers the affected interval.
+
+On PZCN55WW the local DSDT methods _Q37 and _Q38 set opposite power states,
+notify ADP0 and BAT0, then call PNOT. The collected tables declare PNOT
+externally but contain no matching definition. A separate thermal zone
+method calls MXTP, also unresolved. PNOT errors occurred inside 21 of 41
+completed sleep cycles before the interrupted suspend. They cannot establish
+the cause of a freeze. The last journal stopped just after filesystem sync.
+Keep EC notifications intact. On a ventilated desk, compare a supervised
+sleep with stable power to one with an adapter transition, checking the
+journal, cooling interfaces, temperatures and physical fan operation after
+each. Stop on abnormal heating. Keep the system shut down for bag transport.

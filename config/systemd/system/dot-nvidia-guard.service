@@ -1,0 +1,17 @@
+[Unit]
+Description=Refuse sleep with mismatched NVIDIA drivers
+Before=systemd-suspend.service systemd-suspend-then-hibernate.service systemd-hybrid-sleep.service systemd-hibernate.service
+Before=nvidia-suspend.service nvidia-suspend-then-hibernate.service nvidia-hibernate.service nvidia-resume.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User={{ ansible_facts.user_id }}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
+ExecStart=/usr/local/bin/dot-sleep-check guard
+NoNewPrivileges=yes
+TimeoutStartSec=12s
+
+[Install]
+RequiredBy=systemd-suspend.service systemd-suspend-then-hibernate.service systemd-hybrid-sleep.service systemd-hibernate.service
+RequiredBy=nvidia-suspend.service nvidia-suspend-then-hibernate.service nvidia-hibernate.service nvidia-resume.service

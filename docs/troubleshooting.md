@@ -262,7 +262,7 @@ dotfiles doctor --profile kubuntu-laptop
 
 On the finalized IdeaPad, `dotfiles doctor` also verifies the system sleep-safety
 service and the locally generated hibernation resume configuration. Closing the
-lid does not immediately suspend. Five continuous closed hours force suspend,
+lid does not immediately suspend. Five continuous closed hours trigger a suspend request,
 and every suspend attempts hibernation after fifteen hours. If the machine
 resumes earlier while still closed (including when the charger is plugged in),
 it returns to suspend unless a confirmed power-button wake resets the budget.
@@ -297,6 +297,22 @@ and resume parameters. Keep its memory protection enabled; suspend remains
 available. A failed hibernation deadline returns to suspend and starts a new
 deadline.
 The hibernation image is written to this laptop's unencrypted swapfile.
+
+Run `dot-sleep-check prepare-hibernate` in a terminal for a one-time
+capability check. Save vault edits first. Confirming EXIT quits Bitwarden
+Desktop via its tray menu and interrupts its SSH agent. This command neither
+sleeps nor relaunches the app. Reopening Bitwarden can block hibernation again.
+If the check succeeds, test `systemctl hibernate` only after saving work,
+accepting the unencrypted image risk and arranging an attended recovery.
+Never boot another OS against a hibernated volume.
+
+Run `dot-sleep-check status` to check NVIDIA versions without waking the GPU.
+A nonzero mismatch blocks normal systemd sleep and hibernation, even on the
+five-hour timer. The computer can stay awake. Keep it ventilated, finish the
+update, save work and reboot. Inspect `journalctl -u dot-nvidia-guard.service
+-u dot-nvidia-alert.service`. The package monitor checks dpkg status changes.
+A missing probe alone does not veto sleep. Direct kernel sleep requests
+bypass systemd. Reapply with `dotfiles apply --profile kubuntu-laptop --tags sleep_guard`.
 
 ### IdeaPad Pro 5 16IAH10 ACPI errors after waking
 

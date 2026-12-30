@@ -1161,6 +1161,10 @@
       changed_when: true
       tags: [config, kde, power]
 
+    - name: Configure sleep prerequisites
+      ansible.builtin.import_tasks: tasks/sleep_guard.yml
+      tags: [config, power, sleep_guard]
+
     - name: Create the system sleep-safety directories
       become: true
       ansible.builtin.file:

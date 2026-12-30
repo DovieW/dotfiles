@@ -1,0 +1,11 @@
+[Unit]
+Description=Warn the desktop when updates make NVIDIA sleep unsafe
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User={{ ansible_facts.user_id }}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
+ExecStart=/usr/local/bin/dot-sleep-check alert
+NoNewPrivileges=yes
+TimeoutStartSec=12s

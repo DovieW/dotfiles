@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -I
+"""Check sleep prerequisites without waking a suspended GPU."""
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+def mismatch(module=Path("/sys/module/nvidia/version"),
+             library=Path("/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1")):
+    if not module.exists():
+        return ""
+    loaded = module.read_text().strip()
+    versions = {}
+    try:
+        nvml = library.resolve(strict=True).name
+        if nvml.startswith("libnvidia-ml.so."):
+            versions["NVML"] = nvml.removeprefix("libnvidia-ml.so.")
+    except OSError:
+        pass
+    try:
+        result = subprocess.run(["/usr/sbin/modinfo", "-F", "version", "nvidia"],
+                                capture_output=True, text=True, timeout=3)
+        if result.returncode == 0:
+            versions["installed module"] = result.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    differing = [f"{name} {version}" for name, version in versions.items()
+                 if re.fullmatch(r"\d+(?:\.\d+){1,3}", version) and version != loaded]
+    if not differing:
+        if not versions:
+            print("Cannot compare installed NVIDIA versions", file=sys.stderr)
+        return ""
+    return f"Running NVIDIA {loaded}, " + ", ".join(differing)
+
+
+def guard(mode):
+    try:
+        reason = mismatch()
+    except OSError as error:
+        print(f"NVIDIA check unavailable: {error}", file=sys.stderr)
+        return 0  # Never strand an unattended laptop awake on a probe failure.
+    if not reason:
+        return 0
+    message = reason + ". Sleep blocked. Keep the laptop ventilated, save work and reboot."
+    print(message, file=sys.stderr)
+    if mode != "status":
+        try:
+            subprocess.run(["/usr/bin/notify-send", "--urgency=critical", "--app-name=Power",
+                            "NVIDIA reboot required", message], timeout=3, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return 0 if mode == "alert" else 1
+
+
+def exit_bitwarden():
+    # Use the desktop app's own Exit action. Never kill it or unlock the vault.
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc / "comm").read_text().strip() != "bitwarden-app":
+                continue
+        except OSError:
+            continue
+        target = [f"org.freedesktop.StatusNotifierItem-{proc.name}-1",
+                  "/org/chromium/DbusMenu", "com.canonical.dbusmenu"]
+        command = ["/usr/bin/busctl", "--user", "--json=short", "--timeout=3", "call", *target]
+        menu = subprocess.run([*command, "GetLayout", "iias", "0", "1", "1", "label"],
+                              capture_output=True, text=True)
+        if menu.returncode:
+            continue
+        entries = json.loads(menu.stdout)["data"][1][2]
+        for entry in entries:
+            item, props, _ = entry["data"]
+            if props.get("label", {}).get("data") in ("Exit", "Quit"):
+                subprocess.run([*command, "Event", "isvu", str(item), "clicked", "s", "", "0"],
+                               check=True)
+                return True
+    return False
+
+
+def hibernate_ready():
+    if "disk" not in Path("/sys/power/state").read_text().split():
+        return False
+    result = subprocess.run(["/usr/bin/busctl", "--timeout=3", "call", "org.freedesktop.login1",
+                             "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
+                             "CanHibernate"], capture_output=True, text=True)
+    return result.returncode == 0 and result.stdout.strip() == 's "yes"'
+
+
+def prepare():
+    if guard("status"):
+        return 1
+    if not hibernate_ready():
+        print("This will quit Bitwarden Desktop, interrupting its SSH agent. "
+              "Hibernation would save RAM to unencrypted swap. No sleep will be requested.")
+        if not sys.stdin.isatty() or input("Type EXIT to quit Bitwarden and check again: ") != "EXIT":
+            return 1
+        if exit_bitwarden():
+            for _ in range(40):
+                if hibernate_ready():
+                    break
+                time.sleep(0.25)
+    if not hibernate_ready():
+        print("Hibernation still unavailable. Keep the laptop out of its bag.")
+        return 1
+    print("Kernel and logind allow hibernation. No sleep requested. "
+          "Reopening Bitwarden may disable it again.")
+    return 0
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) == 2 else ""
+    if mode == "prepare-hibernate":
+        sys.exit(prepare())
+    if mode in ("guard", "alert", "status"):
+        sys.exit(guard(mode))
+    sys.exit("Usage: dot-sleep-check {status|prepare-hibernate|guard|alert}")
