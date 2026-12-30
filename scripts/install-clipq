@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Keep a user installation separate from CopyQ and its existing history.
 set -euo pipefail
-version=0.1.1
-digest=316afd078064985b2be63bc6c9b350b558858f300360718fb0e23eb1d0764f99
-binary=65971e881cf4f37454579308e24ba8d20f1defbe257ecbdf7edced40cb00aef6
+version=0.1.2
+digest=d9b6cadb4a4aad71c9a6f168377c709ba46a43a37d7738a498a7a9d61ce5a360
+binary=d5e507c43efaf816c66ecc4c9fa34ddc78286a6c7677fd8482468f6d666c7f1d
 target="$HOME/.local/bin/clipq"
 entry="$HOME/.local/share/applications/clipq.desktop"
 mode=${1:---ensure}
