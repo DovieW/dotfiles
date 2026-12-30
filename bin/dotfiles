@@ -35,6 +35,7 @@ import urllib.parse
 import urllib.request
 from urllib.parse import parse_qs, urlencode, urlparse
 from xml.dom import minidom
+from xml.etree import ElementTree
 from xml.parsers.expat import ExpatError
 from zipfile import ZipFile
 
@@ -3625,6 +3626,7 @@ def apply_direct(
                 time.sleep(0.25)
             else:
                 raise DotError(f"Managed panel did not validate: {detail}")
+            verify_panel_clipboard(rebuilt=True)
         record_kde_baseline()
         if powerdevil_changed and command_exists("systemctl"):
             run(
@@ -9152,6 +9154,51 @@ def kconfig_get(content: bytes, section: str, key: str) -> str | None:
     return None
 
 
+def klipper_status() -> tuple[bool, str]:
+    # Plasma can own the bus name after the old tray removed /klipper.
+    # Introspection checks the actual API without reading clipboard contents.
+    try:
+        result = run(
+            ["busctl", "--user", "--auto-start=no", "--timeout=1s", "--xml-interface",
+             "introspect", "org.kde.klipper", "/klipper"],
+            check=False, capture=True, timeout=2,
+        )
+        if result.returncode:
+            return False, "Klipper /klipper unavailable on the session bus"
+        node = ElementTree.fromstring(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ElementTree.ParseError):
+        return False, "could not inspect Klipper /klipper"
+    methods = {
+        method.get("name"): [(arg.get("direction", "in"), arg.get("type"))
+                             for arg in method.findall("arg")]
+        for method in node.findall("./interface[@name='org.kde.klipper.klipper']/method")
+    }
+    for name, direction in (("getClipboardContents", "out"), ("setClipboardContents", "in")):
+        if methods.get(name) != [(direction, "s")]:
+            return False, f"Klipper /klipper missing expected {name} signature"
+    return True, "Klipper clipboard read and write methods available"
+
+
+def verify_panel_clipboard(*, rebuilt: bool = False) -> None:
+    # Check twice after replacement so we don't accept the outgoing tray.
+    deadline = time.monotonic() + 5
+    previous_ready = False
+    while True:
+        ready, detail = klipper_status()
+        if ready and (previous_ready or not rebuilt):
+            print(detail)
+            return
+        if not rebuilt or time.monotonic() >= deadline:
+            if ready:
+                detail = "Klipper did not stabilize after panel replacement"
+            raise DotError(
+                f"{detail}. Save any clipboard data, then run systemctl --user restart "
+                "plasma-plasmashell.service and check dotfiles panel status."
+            )
+        previous_ready = ready
+        time.sleep(0.25)
+
+
 def plasma_evaluate(script: str) -> str:
     if not command_exists("qdbus6"):
         raise DotError("qdbus6 is required to manage the live Plasma panel.")
@@ -9625,6 +9672,7 @@ def switch_panel_profile(profile_name: str, *, force: bool = False) -> None:
     current = active_panel_profile()
     matches_current, _current_detail = panel_profile_matches(current)
     if current == profile_name and matches_current and not force:
+        verify_panel_clipboard()
         print(f"Panel profile {profile_name} is already active.")
         return
     panel_paths = [
@@ -9643,7 +9691,9 @@ def switch_panel_profile(profile_name: str, *, force: bool = False) -> None:
     except Exception:
         if matches_current:
             plasma_evaluate(panel_profile_script(current))
+            verify_panel_clipboard(rebuilt=True)
         raise
+    verify_panel_clipboard(rebuilt=True)
     print(
         f"Switched to {profiles[profile_name]['label']}. "
         f"Rollback ID: {run_id}"
@@ -9663,6 +9713,7 @@ def cmd_panel(args: argparse.Namespace) -> None:
         matches, detail = panel_profile_matches(selected)
         state = "matches live Plasma" if matches else f"drift: {detail}"
         print(f"{selected}: {state}")
+        verify_panel_clipboard()
         return
     if action == "use":
         switch_panel_profile(args.profile_name)
@@ -12199,6 +12250,7 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         profile_matches, profile_detail = panel_profile_matches(
             selected_panel_profile
         )
+        failures += not doctor_check("Plasma clipboard", *klipper_status())
         failures += not doctor_check(
             "Plasma panel layout",
             profile_matches,

@@ -409,6 +409,12 @@ spacer keeps the tray and 12-hour clock at the right edge.
 
 The selected profile is host-local and survives a normal `dotfiles apply`. Use
 `dotfiles panel list`, `dotfiles panel status`, or `dotfiles panel use NAME` for scripting.
+Panel replacement, rollback, `panel status` and `doctor` check that Klipper
+exposes its clipboard read and write methods without accessing the clipboard.
+If the layout was applied but Klipper is missing, save any clipboard data,
+run `systemctl --user restart plasma-plasmashell.service` and verify with
+`dotfiles panel status`. This keeps the selected layout and avoids a second panel rebuild.
+
 After dragging pinned apps or changing System Tray entries, `dotfiles panel save`
 captures the pinned order plus the tray's **Always shown**, **Shown when
 relevant**, and **Always hidden** policy, validates it, and commits and pushes
