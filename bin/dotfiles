@@ -3428,7 +3428,10 @@ def apply_direct(
             relative == ".config/kcminputrc"
             for relative, _, _ in pending
         )
-        backup_run_id = backup_paths([destination for _, _, destination in pending]) if pending else ""
+        destinations = [destination for _, _, destination in pending]
+        if panel_changed:
+            destinations.extend(panel_backup_paths())
+        backup_run_id = backup_paths(list(dict.fromkeys(destinations))) if pending else ""
         plasma_stopped = False
         try:
             if panel_changed and command_exists("systemctl"):
@@ -3586,7 +3589,10 @@ def apply_direct(
             == 0
         ):
             selected_panel = active_panel_profile()
+            if not panel_changed:
+                print(f"Panel backup created: {backup_paths(panel_backup_paths())}")
             plasma_evaluate(panel_profile_script(selected_panel))
+            sync_panel_widgets(selected_panel)
             # Plasma's Icon Tasks model does not reliably consume a newly
             # scripted launcher list until plasmashell reloads the persisted
             # applet configuration. Without this restart, fresh machines show
@@ -9221,6 +9227,118 @@ def plasma_evaluate(script: str) -> str:
     return proc.stdout.strip()
 
 
+def panel_backup_paths() -> list[Path]:
+    # Shell packages have independent containment files, even on the same host.
+    return [
+        Path.home() / PANEL_GEOMETRY_FILE,
+        Path.home() / PANEL_LAYOUT_FILE,
+        Path.home() / f".config/plasma-{LOCKSCREEN_PACKAGE_ID}-appletsrc",
+    ]
+
+
+def panel_preferences(profile_name: str) -> dict:
+    """Resolve the tracked layout by plugin, never by installation-specific ID."""
+    manifest = panel_manifest()
+    profile = manifest["profiles"][profile_name]
+    values = kde_values(kde_source(PANEL_LAYOUT_FILE).read_bytes())
+    preferences = {}
+    for (section, key), value in values.items():
+        parent, sep, group = section.partition("][Configuration")
+        if not sep or "][Applets][" not in parent:
+            continue
+        # Launcher shortcuts are owned and checked by kglobalshortcutsrc.
+        # Dialog dimensions, migration bookkeeping and live pin order aren't defaults.
+        if group in {"][ConfigDialog", "][Shortcuts"} or key in {
+            "popupWidth", "popupHeight", "favoritesPortedToKAstats", "migrated", "launchers"
+        }:
+            continue
+        plugin = values[(parent, "plugin")]
+        if plugin == "org.kde.plasma.panelspacer" and not profile["spacers"]:
+            continue
+        if plugin == "org.kde.plasma.icontasks" and profile["task_manager"] == "labels":
+            plugin = "org.kde.plasma.taskmanager"
+        path = group.removeprefix("][")
+        preferences.setdefault(plugin, {}).setdefault(path, {})[key] = value.replace("\\\\", "\\")
+    preferences["org.kde.plasma.digitalclock"]["Appearance"]["showDate"] = (
+        "true" if profile["show_date"] else "false"
+    )
+    preferences["org.kde.plasma.kickoff"]["General"]["icon"] = (
+        str(ROOT / "config/kde/assets/windows11-launcher.svg")
+        if manifest["launcher_icon"] == "windows11" else manifest["launcher_icon"]
+    )
+    return preferences
+
+
+def panel_widget_script(profile_name: str, write: bool = False) -> str:
+    return (
+        "const prefs = " + json.dumps(panel_preferences(profile_name)) + ";\n"
+        "const apply = " + json.dumps(write) + ";\n"
+        + """
+const ps = panels(), drift = [], seen = {};
+function inspect(w, plugin, prefix) {
+    if (!prefs[plugin]) return;
+    seen[plugin] = true;
+    for (const group in prefs[plugin]) {
+        w.currentConfigGroup = prefix.concat(group ? group.split("][") : []);
+        for (const key in prefs[plugin][group]) {
+            const value = prefs[plugin][group][key];
+            const actual = String(w.readConfig(key, ""));
+            if (actual === value) continue;
+            drift.push(plugin + "/" + group + "/" + key);
+            if (apply) w.writeConfig(key, value);
+        }
+    }
+}
+if (ps.length !== 1) drift.push("expected one panel");
+else {
+    for (const w of ps[0].widgets()) {
+        const before = drift.length;
+        inspect(w, w.type, []);
+        if (w.type === "org.kde.plasma.systemtray") {
+            w.currentConfigGroup = ["Applets"];
+            for (const id of Array.from(w.configGroups)) {
+                w.currentConfigGroup = ["Applets", id];
+                inspect(w, w.readConfig("plugin", ""), ["Applets", id, "Configuration"]);
+            }
+        }
+        if (apply && drift.length !== before) w.reloadConfig();
+    }
+    for (const plugin in prefs) if (!seen[plugin]) drift.push("missing " + plugin);
+}
+print(JSON.stringify(drift));
+"""
+    )
+
+
+def panel_widget_drift(profile_name: str, write: bool = False) -> list[str]:
+    output = plasma_evaluate(panel_widget_script(profile_name, write))
+    try:
+        drift = json.loads(output)
+        if isinstance(drift, list) and all(isinstance(item, str) for item in drift):
+            return drift
+    except ValueError:
+        pass
+    raise DotError("Could not read Plasma widget settings.")
+
+
+def sync_panel_widgets(profile_name: str) -> None:
+    # Tray children can appear asynchronously after a rebuild.
+    for _ in range(20):
+        drift = panel_widget_drift(profile_name)
+        if not drift:
+            return
+        if "expected one panel" in drift:
+            break
+        if not any(item.startswith("missing ") for item in drift):
+            panel_widget_drift(profile_name, write=True)
+            drift = panel_widget_drift(profile_name)
+            if not drift:
+                return
+            break
+        time.sleep(0.25)
+    raise DotError("Widget settings did not validate: " + ", ".join(drift))
+
+
 def panel_profile_script(profile_name: str) -> str:
     manifest = panel_manifest()
     profile = manifest["profiles"][profile_name]
@@ -9243,12 +9361,6 @@ def panel_profile_script(profile_name: str) -> str:
         "length": length,
         "floating": profile["floating"],
         "spacers": profile["spacers"],
-        "show_date": profile["show_date"],
-        "launcher_icon": (
-            str(ROOT / "config/kde/assets/windows11-launcher.svg")
-            if manifest["launcher_icon"] == "windows11"
-            else manifest["launcher_icon"]
-        ),
         "tray_shown": ",".join(tray_policy["shown_items"]),
         "tray_hidden": ",".join(tray_policy["hidden_items"]),
         "tray_extra": ",".join(tray_policy["extra_items"]),
@@ -9281,7 +9393,18 @@ launchers = launchers.replace(
     "applications:obsidian.desktop",
     "applications:md.obsidian.Obsidian.desktop"
 );
-const panel = new Panel;
+const order = ["org.kde.plasma.kickoff", cfg.task];
+if (cfg.spacers) order.push("org.kde.plasma.panelspacer");
+order.push("org.kde.plasma.systemtray", "org.kde.plasma.digitalclock");
+if (oldPanels.length > 1) throw new Error("Multiple panels found. Refusing to replace them.");
+const types = oldPanels.length ? Array.from(oldPanels[0].widgetIds).map(
+    id => oldPanels[0].widgetById(id).type
+) : [];
+const reuse = oldPanels.length && types.join(",") === order.join(",");
+const panel = reuse ? oldPanels[0] : new Panel;
+function widget(type) {{
+    return reuse ? panel.widgets(type)[0] : panel.addWidget(type);
+}}
 panel.location = "bottom";
 // Preserve the session choice when rebuilding a panel.
 panel.hiding = oldPanels.length && oldPanels[0].hiding === "none" ? "none" : "autohide";
@@ -9303,61 +9426,28 @@ function configure(widget, group, values) {{
     widget.reloadConfig();
 }}
 
-// Plasma 6 can silently ignore index changes on existing locked panels. Build
-// the replacement in final visual order so widgetIds and AppletOrder agree.
-const kickoff = panel.addWidget("org.kde.plasma.kickoff");
-configure(kickoff, ["General"], {{
-    icon: cfg.launcher_icon,
-    showAppsByName: "true",
-    systemFavorites: "suspend\\\\,hibernate\\\\,reboot\\\\,shutdown"
-}});
-kickoff.globalShortcut = "Alt+F1";
-
-const task = panel.addWidget(cfg.task);
+// Keep existing IDs and local widget state whenever the order is compatible.
+// On a fresh panel seed the tray before resolving its asynchronous children.
+widget("org.kde.plasma.kickoff");
+const task = widget(cfg.task);
 configure(task, [], {{launchers: launchers}});
-configure(task, ["General"], {{
-    groupPopups: "true",
-    groupingStrategy: "1",
-    launchers: launchers,
-    middleClickAction: "Close",
-    onlyGroupWhenFull: "false",
-    // Icon Tasks keeps pinned applications in their launcher positions when a
-    // matching window opens. That gives every virtual desktop one stable,
-    // manually draggable application order while still filtering its windows.
-    separateLaunchers: "true",
-    // Plasma's manual mode is 1. Mode 0 disables sorting *and* drag-reordering.
-    sortingStrategy: "1",
-    // Show running windows only on their virtual desktop. Pinned launchers keep
-    // their manual order; KWin rules independently make rare apps global.
-    showOnlyCurrentDesktop: "true",
-    showOnlyCurrentScreen: "false",
-    unhideOnAttention: "false",
-    wheelEnabled: "false"
-}});
-
-let secondSpacer = null;
-if (cfg.spacers) {{
-    secondSpacer = panel.addWidget("org.kde.plasma.panelspacer");
-    configure(secondSpacer, ["General"], {{expanding: "true"}});
+configure(task, ["General"], {{launchers: launchers}});
+if (cfg.spacers) widget("org.kde.plasma.panelspacer");
+const tray = widget("org.kde.plasma.systemtray");
+tray.currentConfigGroup = ["General"];
+function includeItems(key) {{
+    const items = tray.readConfig(key, "").split(",").filter(Boolean);
+    for (const item of cfg.tray_extra.split(",")) if (!items.includes(item)) items.push(item);
+    return items.join(",");
 }}
-
-const tray = panel.addWidget("org.kde.plasma.systemtray");
 configure(tray, ["General"], {{
-    extraItems: cfg.tray_extra,
-    knownItems: cfg.tray_extra,
+    extraItems: includeItems("extraItems"),
+    knownItems: includeItems("knownItems"),
     hiddenItems: cfg.tray_hidden,
     shownItems: cfg.tray_shown
 }});
-const clock = panel.addWidget("org.kde.plasma.digitalclock");
-configure(clock, ["Appearance"], {{
-    dateDisplayFormat: "BelowTime",
-    dateFormat: "shortDate",
-    showDate: cfg.show_date ? "true" : "false",
-    showSeconds: "false"
-}});
-
-// Remove old panels only after the complete replacement exists.
-for (let i = 0; i < oldPanels.length; ++i) oldPanels[i].remove();
+widget("org.kde.plasma.digitalclock");
+if (!reuse && oldPanels.length) oldPanels[0].remove();
 
 const ds = desktops();
 for (let i = 0; i < ds.length; ++i) {{
@@ -9391,35 +9481,23 @@ def panel_profile_matches(profile_name: str) -> tuple[bool, str]:
 const ps=panels();
 if (!ps.length) { print("missing"); }
 else {
- const p=ps[0]; let types=[], trayShown="", trayHidden="", launcherIcon="", taskLaunchers="", taskSorting="", taskCurrentDesktop="", taskCurrentScreen="", taskMiddleClick="", taskSeparate="", taskOnlyGroupWhenFull="", taskUnhideOnAttention="";
- for (let i=0;i<p.widgetIds.length;++i) {
-  const w=p.widgetById(p.widgetIds[i]); if (w) {
-   types.push(w.type);
-   if (w.type==="org.kde.plasma.kickoff") {
-    w.currentConfigGroup=["General"];
-    launcherIcon=w.readConfig("icon","");
-   }
-   if (w.type==="org.kde.plasma.systemtray") {
+ const p=ps[0]; let types=[], trayShown="", trayHidden="", extra="", known="";
+ for (const id of Array.from(p.widgetIds)) {
+  const w=p.widgetById(id);
+  types.push(w.type);
+  if (w.type==="org.kde.plasma.systemtray") {
     w.currentConfigGroup=["General"];
     trayShown=w.readConfig("shownItems","");
     trayHidden=w.readConfig("hiddenItems","");
-   }
-   if (w.type==="org.kde.plasma.taskmanager" || w.type==="org.kde.plasma.icontasks") {
-   w.currentConfigGroup=["General"];
-   taskLaunchers=w.readConfig("launchers","");
-   taskSorting=w.readConfig("sortingStrategy","");
-   taskCurrentDesktop=w.readConfig("showOnlyCurrentDesktop","");
-   taskCurrentScreen=w.readConfig("showOnlyCurrentScreen","");
-   taskMiddleClick=w.readConfig("middleClickAction","");
-   taskSeparate=w.readConfig("separateLaunchers","");
-   taskOnlyGroupWhenFull=w.readConfig("onlyGroupWhenFull","");
-   taskUnhideOnAttention=w.readConfig("unhideOnAttention","");
-   }
+    extra=w.readConfig("extraItems","");
+    known=w.readConfig("knownItems","");
   }
  }
  let black=true, iconFree=true; const ds=desktops();
  for (let i=0;i<ds.length;++i) {
-  if (ds[i].wallpaperPlugin!=="org.kde.color") black=false;
+  ds[i].currentConfigGroup=["Wallpaper","org.kde.color","General"];
+  if (ds[i].wallpaperPlugin!=="org.kde.color" ||
+      !["0,0,0","0,0,0,255","#000000"].includes(ds[i].readConfig("Color",""))) black=false;
   ds[i].currentConfigGroup=["General"];
   if (ds[i].type==="org.kde.plasma.folder" &&
       (ds[i].readConfig("filterMode","0")!=="1" ||
@@ -9430,9 +9508,7 @@ else {
  print([
   p.lengthMode,p.height,p.hiding,p.alignment,p.floating,
   p.minimumLength,p.maximumLength,types.join(","),black,iconFree,
-  trayShown,trayHidden,launcherIcon,taskLaunchers,taskSorting,taskCurrentDesktop,
-  taskCurrentScreen,taskMiddleClick,taskSeparate,taskOnlyGroupWhenFull,
-  taskUnhideOnAttention
+  trayShown,trayHidden,extra,known,p.location,p.offset,ps.length
  ].join("|"));
 }
 """
@@ -9440,7 +9516,7 @@ else {
     if output == "missing":
         return False, "no live panel"
     parts = output.split("|")
-    if len(parts) != 21:
+    if len(parts) != 17:
         return False, f"could not parse Plasma state: {output}"
     (
         length_mode,
@@ -9455,16 +9531,14 @@ else {
         icon_free,
         tray_shown,
         tray_hidden,
-        launcher_icon,
-        task_launchers,
-        task_sorting,
-        task_current_desktop,
-        task_current_screen,
-        task_middle_click,
-        task_separate,
-        task_only_group_when_full,
-        task_unhide_on_attention,
+        extra,
+        known,
+        location,
+        offset,
+        panel_count,
     ) = parts
+    if panel_count != "1" or location != "bottom" or offset != "0":
+        return False, "panel count, location or offset does not match"
     if length_mode != profile["length_mode"]:
         return False, "length mode does not match"
     if int(float(height)) != profile["height"]:
@@ -9492,25 +9566,12 @@ else {
     )
     if types.split(",") != expected_types:
         return False, "widget order does not match"
-    expected_launcher_icon = (
-        str(ROOT / "config/kde/assets/windows11-launcher.svg")
-        if manifest["launcher_icon"] == "windows11"
-        else manifest["launcher_icon"]
-    )
-    if launcher_icon != expected_launcher_icon:
-        return False, "launcher icon does not match"
-    if task_sorting != "1":
-        return False, "taskbar is not in manual drag-reordering mode"
-    if task_current_desktop != "true":
-        return False, "taskbar is showing windows from other virtual desktops"
-    if task_current_screen != "false":
-        return False, "taskbar is hiding windows from other screens"
-    if task_middle_click != "Close":
-        return False, "taskbar middle-click does not close windows"
-    if task_separate != "true" or task_only_group_when_full != "false":
-        return False, "taskbar launcher and grouping behavior does not match"
-    if task_unhide_on_attention != "false":
-        return False, "taskbar unhides when an application requests attention"
+    for items in (extra, known):
+        if not set(tray_policy["extra_items"]).issubset(items.split(",")):
+            return False, "required tray items are missing"
+    drift = panel_widget_drift(profile_name)
+    if drift:
+        return False, "widget drift: " + ", ".join(drift)
     if black != "true":
         return False, "desktop is not solid black"
     if icon_free != "true":
@@ -9675,15 +9736,13 @@ def switch_panel_profile(profile_name: str, *, force: bool = False) -> None:
         verify_panel_clipboard()
         print(f"Panel profile {profile_name} is already active.")
         return
-    panel_paths = [
-        Path.home() / PANEL_LAYOUT_FILE,
-        Path.home() / PANEL_GEOMETRY_FILE,
-    ]
+    panel_paths = panel_backup_paths()
     run_id = backup_paths(panel_paths)
     try:
         output = plasma_evaluate(panel_profile_script(profile_name))
         if f"applied={profile_name};" not in output:
             raise DotError(f"Plasma did not confirm the profile change: {output}")
+        sync_panel_widgets(profile_name)
         matches, detail = panel_profile_matches(profile_name)
         if not matches:
             raise DotError(f"Applied panel did not validate: {detail}")
@@ -9691,6 +9750,7 @@ def switch_panel_profile(profile_name: str, *, force: bool = False) -> None:
     except Exception:
         if matches_current:
             plasma_evaluate(panel_profile_script(current))
+            sync_panel_widgets(current)
             verify_panel_clipboard(rebuilt=True)
         raise
     verify_panel_clipboard(rebuilt=True)
@@ -9713,6 +9773,14 @@ def cmd_panel(args: argparse.Namespace) -> None:
         matches, detail = panel_profile_matches(selected)
         state = "matches live Plasma" if matches else f"drift: {detail}"
         print(f"{selected}: {state}")
+        verify_panel_clipboard()
+        return
+    if action == "sync":
+        selected = active_panel_profile()
+        if panel_widget_drift(selected):
+            print(f"Rollback ID: {backup_paths(panel_backup_paths())}")
+            sync_panel_widgets(selected)
+        print(f"{selected}: verified managed widget settings")
         verify_panel_clipboard()
         return
     if action == "use":
@@ -13845,6 +13913,7 @@ def build_parser() -> argparse.ArgumentParser:
     panel_list.set_defaults(func=cmd_panel)
     panel_status = panel_sub.add_parser("status")
     panel_status.set_defaults(func=cmd_panel)
+    panel_sub.add_parser("sync", help="Repair widget preferences in place").set_defaults(func=cmd_panel)
     panel_save = panel_sub.add_parser("save")
     panel_save.set_defaults(func=cmd_panel)
     panel_use = panel_sub.add_parser("use")

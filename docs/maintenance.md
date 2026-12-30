@@ -674,6 +674,7 @@ Panel profiles are separate from capturing panel preferences:
 dotfiles panel
 dotfiles panel list
 dotfiles panel status
+dotfiles panel sync
 dotfiles panel save
 dotfiles panel use centered-compact
 ```
@@ -687,6 +688,20 @@ available under **Apply and repair**. Switching writes only host-local selection
 state and applies the declarative manifest through Plasma's live API. Plasma's
 generated containment IDs and geometry remain host-local; taskbar structure
 belongs to the manifest rather than a captured machine-specific applet file.
+
+Use `dotfiles panel sync` to repair managed widget settings in place without
+restarting Plasma or changing the wallpaper, pins or tray visibility. Both
+Kubuntu profiles use the widget configuration groups in
+`config/kde/.config/plasma-org.kde.plasma.desktop-appletsrc` as defaults.
+The selected profile overrides the clock date, spacer presence and launcher
+icon. Setup and status resolve plugins by name, including children of the
+system tray. The global shortcut configuration owns launcher activation.
+Popup dimensions and migration flags stay local.
+
+Matching widget layouts retain their IDs and untracked preferences. A change
+in widget order or composition can still replace the panel and lose local
+preferences. Backups include both stock and custom shell layouts. Multiple
+panels require manual review before switching.
 
 After experimenting in Plasma's panel editor, run `dotfiles panel status`. A matching
 result means the selected profile already describes the live taskbar. A drift

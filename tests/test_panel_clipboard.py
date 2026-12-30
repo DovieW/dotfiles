@@ -46,7 +46,7 @@ class PanelClipboard(unittest.TestCase):
                 self.env, panel_profiles=lambda: {"new": {"label": "New"}},
                 active_panel_profile=lambda: "old", backup_paths=Mock(),
                 panel_profile_matches=Mock(side_effect=[(True, ""), (not rollback, "bad")]),
-                panel_profile_script=str, plasma_evaluate=evaluate, atomic_text=save,
+                sync_panel_widgets=Mock(), panel_profile_script=str, plasma_evaluate=evaluate, atomic_text=save,
                 klipper_status=probe, time=Mock(monotonic=lambda: 0),
             ):
                 if rollback:
