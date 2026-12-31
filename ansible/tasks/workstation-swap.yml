@@ -64,7 +64,7 @@
     group: root
     content: |
       [OOM]
-      SwapUsedLimit=90%
+      SwapUsedLimit=95%
   register: dot_swap_policy
 
 - name: Reload the running memory monitor after a threshold change

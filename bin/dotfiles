@@ -11505,12 +11505,12 @@ def cmd_doctor(args: argparse.Namespace) -> None:
                 enabled and active and disk.is_file()
                 and disk.stat().st_size == 64 * 1024**3
                 and disk.stat().st_uid == 0 and disk.stat().st_mode & 0o777 == 0o600
-                and "Swap Used Limit: 90.00%" in monitor.stdout
+                and "Swap Used Limit: 95.00%" in monitor.stdout
             )
             failures += not doctor_check(
                 "Workstation disk swap",
                 ready,
-                "64 GiB active below zram priority, swap limit 90%"
+                "64 GiB active below zram priority, swap limit 95%"
                 if ready else "run dotfiles apply --profile kubuntu-desktop --tags workstation-swap",
             )
         oomd_enabled = run(

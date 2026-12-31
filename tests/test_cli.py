@@ -2429,7 +2429,7 @@ else:
         self.assertNotIn("swapoff", task)
         self.assertNotIn("/swapfile", task)
         self.assertIn("Priority=10", task)
-        self.assertLess(task.index("state: started"), task.index("SwapUsedLimit=90%"))
+        self.assertLess(task.index("state: started"), task.index("SwapUsedLimit=95%"))
         self.assertIn("state: reloaded", task)
 
     def test_kubuntu_manages_increased_inotify_capacity(self):

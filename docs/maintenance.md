@@ -255,7 +255,7 @@ The `workstationswap.swap` unit activates it at priority 10, below zram
 at 100. The original swap file stays active. Check `swapon --show`,
 `systemctl is-enabled workstationswap.swap` and `oomctl dump`.
 The desktop override raises the combined memory and swap threshold
-from 80% to 90%. Sustained pressure can still trigger recovery independently.
+from 80% to 95%. Sustained pressure can still trigger recovery independently.
 The laptop retains its hibernation file and existing threshold.
 
 The Kubuntu setup also persists the increased inotify watch capacity. Apply or
