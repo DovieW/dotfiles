@@ -2,6 +2,10 @@
 # Keep the existing shortcut IDs and service name across upgrades.
 set -euo pipefail
 clipq="${XDG_BIN_HOME:-$HOME/.local/bin}/clipq"
+# Warm path sends one local message without initializing a graphical client.
+if "$clipq" activate; then
+  exit 0
+fi
 systemctl --user start dot-clipq.service
 for _ in {1..30}; do
   if "$clipq" status >/dev/null 2>&1; then

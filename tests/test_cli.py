@@ -4652,7 +4652,10 @@ else:
         self.assertIn('"dot-paste-image-path.service", "fail"', clipboard_script)
         self.assertIn('window.resourceClass === "clipq"', clipboard_script)
         self.assertNotIn('com.github.hluk.copyq', clipboard_script)
-        self.assertIn('systemctl --user start dot-clipq.service', history_script)
+        self.assertLess(
+            history_script.index('"$clipq" activate'),
+            history_script.index("systemctl --user start dot-clipq.service"),
+        )
         self.assertIn('exec "$clipq" show', history_script)
         self.assertNotIn('dot-copyq.service', history_script)
         recorder = (ROOT / "config/systemd/user/dot-clipq.service").read_text()
