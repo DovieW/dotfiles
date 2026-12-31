@@ -12487,11 +12487,11 @@ def cmd_doctor(args: argparse.Namespace) -> None:
                 "[Daemon]",
                 "Autolock=true",
                 "LockOnResume=true",
-                "Timeout=5",
+                "Timeout=3",
             )
         )
         failures += not doctor_check(
-            "five-minute idle lock",
+            "three-minute idle lock",
             lock_idle_ok,
             "enabled with lock-on-resume"
             if lock_idle_ok

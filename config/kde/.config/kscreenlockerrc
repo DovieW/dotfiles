@@ -1,7 +1,7 @@
 [Daemon]
 Autolock=true
 LockOnResume=true
-Timeout=5
+Timeout=3
 
 [Greeter][LnF]
 showMediaControls=false
