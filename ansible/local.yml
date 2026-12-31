@@ -829,6 +829,7 @@
         - nvim
         - display
         - jetkvm-mirror
+        - workstation-keep-awake
         - vscode
         - teams
         - rdp

@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep workstation available for remote access
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=sleep --mode=block --why=Remote-access /usr/bin/sleep infinity
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -2874,6 +2874,35 @@ def seed_screenshot_feedback(check: bool) -> int:
     return 1
 
 
+def configure_workstation_keep_awake(check: bool) -> int:
+    """Prevent suspend without overriding Plasma's idle lock."""
+    unit = "workstation-keep-awake.service"
+    source = ROOT / "config/systemd/user" / unit
+    target = Path.home() / ".config/systemd/user" / unit
+    ctl = ["systemctl", "--user"]
+    changed = not target.is_file() or target.read_bytes() != source.read_bytes()
+    enabled = run([*ctl, "is-enabled", "--quiet", unit], check=False).returncode == 0
+    active = run([*ctl, "is-active", "--quiet", unit], check=False).returncode == 0
+    stale = False
+    if active:
+        pid = run([*ctl, "show", "--value", "-p", "MainPID", unit], capture=True).stdout.strip()
+        try:
+            args = (Path("/proc") / str(int(pid)) / "cmdline").read_bytes().split(b"\0")
+            stale = [a for a in args if a.startswith(b"--what=")] != [b"--what=sleep"]
+        except (ValueError, OSError):
+            stale = True
+    if check:
+        return int(changed or stale or not enabled or not active)
+    if changed:
+        copy_managed_file(source, target)
+        run([*ctl, "daemon-reload"])
+    if not enabled:
+        run([*ctl, "enable", unit])
+    if changed or stale or not active:
+        run([*ctl, "restart" if active else "start", unit])
+    return int(changed or stale or not enabled or not active)
+
+
 def configure_jetkvm_mirror(check: bool) -> int:
     unit = "dot-jetkvm-mirror.service"
     files = {
@@ -3931,6 +3960,8 @@ def apply_direct(
         )
         print(recovery.stdout, end="")
         changes += recovery.stdout.count("CHANGED ")
+    if features.get("workstation_keep_awake") and selected("power", "workstation-keep-awake"):
+        changes += configure_workstation_keep_awake(check)
     if jetkvm_mirror and selected("display", "jetkvm-mirror"):
         changes += configure_jetkvm_mirror(check)
     if features.get("factory_display_profile") and selected("display"):
@@ -11096,6 +11127,12 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             if loaded_manifest and loaded_manifest["profile"] == profile["name"]:
                 device_manifest = loaded_manifest
     failures = 0
+    if profile["features"].get("workstation_keep_awake"):
+        failures += not doctor_check(
+            "workstation sleep prevention",
+            not configure_workstation_keep_awake(True),
+            "keep remote access available without blocking idle lock",
+        )
     if device_manifest.get("jetkvm_mirror"):
         inherit_graphical_session_environment()
         current = run([str(ROOT / "scripts/jetkvm-mirror"), "--check"], check=False, capture=True)

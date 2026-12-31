@@ -12,6 +12,7 @@
     "factory_display_profile": false,
     "ideapad_fn_lock": false,
     "krdp_server": true,
+    "workstation_keep_awake": true,
     "lid_power_saver": false,
     "nvidia_driver": false,
     "nvidia_dynamic_boost": false,
