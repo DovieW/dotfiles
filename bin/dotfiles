@@ -4576,6 +4576,7 @@ def _cmd_apply(args: argparse.Namespace) -> None:
             "ladybird",
             "meshcentral",
             "memory",
+            "workstation-swap",
             "recovery",
             "diagnostics",
             "nomachine",
@@ -11489,6 +11490,29 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             zram_line
             or f"run dotfiles apply --profile {profile['name']} --tags memory",
         )
+        if profile["name"] == "kubuntu-desktop":
+            disk = Path("/workstationswap")
+            enabled = run(
+                ["systemctl", "is-enabled", "--quiet", "workstationswap.swap"],
+                check=False,
+            ).returncode == 0
+            active = any(
+                line.split()[:1] == [str(disk)] and line.split()[-1] == "10"
+                for line in active_swaps.stdout.splitlines()
+            )
+            monitor = run(["oomctl", "dump"], check=False, capture=True)
+            ready = (
+                enabled and active and disk.is_file()
+                and disk.stat().st_size == 64 * 1024**3
+                and disk.stat().st_uid == 0 and disk.stat().st_mode & 0o777 == 0o600
+                and "Swap Used Limit: 90.00%" in monitor.stdout
+            )
+            failures += not doctor_check(
+                "Workstation disk swap",
+                ready,
+                "64 GiB active below zram priority, swap limit 90%"
+                if ready else "run dotfiles apply --profile kubuntu-desktop --tags workstation-swap",
+            )
         oomd_enabled = run(
             ["systemctl", "is-enabled", "--quiet", "systemd-oomd.service"],
             check=False,

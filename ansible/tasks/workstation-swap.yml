@@ -1,0 +1,74 @@
+---
+- name: Inspect the dedicated swap path without reading swap contents
+  ansible.builtin.stat:
+    path: /workstationswap
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: dot_swap
+
+- name: Refuse unexpected files and preserve at least 32 GiB of disk headroom
+  ansible.builtin.assert:
+    that:
+      - >-
+        (dot_swap.stat.exists and dot_swap.stat.isreg and dot_swap.stat.uid == 0
+        and dot_swap.stat.mode == '0600' and dot_swap.stat.size == 68719476736
+        and dot_swap.stat.nlink == 1) or
+        (not dot_swap.stat.exists and
+        (ansible_facts.mounts | selectattr('mount', 'equalto', '/') |
+        selectattr('fstype', 'equalto', 'ext4') | map(attribute='size_available') |
+        first | default(0) | int) >= 103079215104)
+
+- name: Prepare swap privately and publish without replacing an existing path
+  ansible.builtin.shell: |
+    set -eu
+    umask 077
+    tempdir=$(mktemp -d /.dot-swap.XXXXXXXX)
+    trap 'if test -f "$tempdir/swap"; then unlink "$tempdir/swap"; fi; rmdir "$tempdir"' EXIT
+    mkswap --file --size 64G "$tempdir/swap"
+    ln -T "$tempdir/swap" /workstationswap
+  args:
+    creates: /workstationswap
+  when: not dot_swap.stat.exists
+
+- name: Persist the swap device below zram priority
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/workstationswap.swap
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      [Unit]
+      Description=Workstation overflow swap
+
+      [Swap]
+      What=/workstationswap
+      Priority=10
+
+      [Install]
+      WantedBy=swap.target
+
+- name: Activate the additional swap without cycling existing devices
+  ansible.builtin.systemd_service:
+    name: workstationswap.swap
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Keep sustained pressure protection and allow more swap headroom
+  ansible.builtin.copy:
+    dest: /etc/systemd/oomd.conf.d/70-workstation-swap.conf
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      [OOM]
+      SwapUsedLimit=90%
+  register: dot_swap_policy
+
+- name: Reload the running memory monitor after a threshold change
+  ansible.builtin.systemd_service:
+    name: systemd-oomd.service
+    state: reloaded
+  when: dot_swap_policy.changed and not ansible_check_mode

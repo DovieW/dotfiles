@@ -2419,6 +2419,19 @@ else:
         self.assertIn('get("memory_pressure_protection")', cli)
         self.assertIn("Compressed swap", cli)
 
+    def test_workstation_swap_is_additive_and_desktop_only(self):
+        playbook = (ROOT / "ansible/local.yml").read_text()
+        block = playbook.split("file: tasks/workstation-swap.yml", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('when: dot_profile == "kubuntu-desktop"', block)
+        task = (ROOT / "ansible/tasks/workstation-swap.yml").read_text()
+        self.assertIn("creates: /workstationswap", task)
+        self.assertIn("mkswap --file --size 64G", task)
+        self.assertNotIn("swapoff", task)
+        self.assertNotIn("/swapfile", task)
+        self.assertIn("Priority=10", task)
+        self.assertLess(task.index("state: started"), task.index("SwapUsedLimit=90%"))
+        self.assertIn("state: reloaded", task)
+
     def test_kubuntu_manages_increased_inotify_capacity(self):
         profile = json.loads((ROOT / "profiles/kubuntu-laptop.yml").read_text())
         playbook = (ROOT / "ansible/local.yml").read_text()

@@ -247,6 +247,17 @@ The active zram device should appear ahead of the disk swap in `swapon --show`.
 `oomctl` shows the user slice monitored for both swap exhaustion and sustained
 memory pressure.
 
+On the Kubuntu desktop, run
+`dotfiles apply --profile kubuntu-desktop --tags workstation-swap`
+to add 64 GiB of disk swap on ext4 with at least 32 GiB left free.
+The root-only file uses the root filesystem's encryption policy.
+The `workstationswap.swap` unit activates it at priority 10, below zram
+at 100. The original swap file stays active. Check `swapon --show`,
+`systemctl is-enabled workstationswap.swap` and `oomctl dump`.
+The desktop override raises the combined memory and swap threshold
+from 80% to 90%. Sustained pressure can still trigger recovery independently.
+The laptop retains its hibernation file and existing threshold.
+
 The Kubuntu setup also persists the increased inotify watch capacity. Apply or
 repair only that setting with:
 

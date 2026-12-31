@@ -253,6 +253,15 @@
       when: dot_profile_data.features.memory_pressure_protection | default(false)
       tags: [packages, memory]
 
+    - name: Add workstation disk swap before adjusting the swap threshold
+      ansible.builtin.include_tasks:
+        file: tasks/workstation-swap.yml
+        apply:
+          become: true
+          tags: [packages, memory, workstation-swap]
+      when: dot_profile == "kubuntu-desktop"
+      tags: [packages, memory, workstation-swap]
+
     - name: Configure workstation recovery and crash evidence
       ansible.builtin.include_tasks:
         file: tasks/recovery.yml
