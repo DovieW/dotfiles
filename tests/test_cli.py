@@ -3802,9 +3802,11 @@ else:
         self.assertIn(
             "rules=emoji-selector-ephemeral,"
             "emoji-picker-ephemeral,flameshot-ephemeral,"
-            "system-settings-ephemeral,system-monitor-ephemeral",
+            "system-settings-ephemeral,system-monitor-ephemeral,clipq-center",
             rules,
         )
+        self.assertIn("[clipq-center]", rules)
+        self.assertIn("placement=Centered\nplacementrule=2\nwmclass=clipq", rules)
         self.assertIn("[emoji-selector-ephemeral]", rules)
         self.assertIn("wmclass=org.kde.plasma.emojier", rules)
         self.assertIn("skippager=true", rules)
