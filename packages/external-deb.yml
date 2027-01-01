@@ -6,7 +6,7 @@
       "source": "bitwarden/clients",
       "tag_glob": "desktop-v*",
       "tag_regex": "^desktop-v[0-9.]+$",
-      "asset_regex": "^Bitwarden-[0-9.]+-amd64\\.deb$"
+      "asset_regex": "^(bit-)?Bitwarden-[0-9.]+-amd64\\.deb$"
     },
     "dbvr": {
       "channel": "stable",
