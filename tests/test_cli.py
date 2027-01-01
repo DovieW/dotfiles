@@ -2893,10 +2893,10 @@ else:
     def test_bitwarden_desktop_deb_names(self):
         manifest = json.loads((ROOT / "packages/external-deb.yml").read_text())
         pattern = manifest["packages"]["bitwarden"]["asset_regex"]
-        self.assertRegex("bit-Bitwarden-2026.11.2-amd64.deb", pattern)
+        self.assertRegex("oss-Bitwarden-2026.11.2-amd64.deb", pattern)
         self.assertRegex("Bitwarden-2026.10.4-amd64.deb", pattern)
-        self.assertNotRegex("oss-Bitwarden-2026.11.2-amd64.deb", pattern)
-        self.assertNotRegex("bit-Bitwarden-2026.11.2-arm64.deb", pattern)
+        self.assertNotRegex("bit-Bitwarden-2026.11.2-amd64.deb", pattern)
+        self.assertNotRegex("oss-Bitwarden-2026.11.2-arm64.deb", pattern)
 
     def test_dbvr_on_wsl_and_kubuntu(self):
         profile = runpy.run_path(str(DOT))["load_profile"]
