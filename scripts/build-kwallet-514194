@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Build only. See docs/troubleshooting.md before installing or rolling back.
+set -euo pipefail
+base=6.24.0-0ubuntu1
+[[ $(dpkg --print-architecture) == amd64 ]]
+grep -qx VERSION_CODENAME=resolute /etc/os-release
+out="$HOME/.cache/dotfiles/kwallet-514194"
+mkdir -p "$out"/{rollback,patched}
+packages=(kwallet6 libkf6wallet-data libkf6walletbackend6 libkf6wallet6)
+for pkg in "${packages[@]}"; do
+  version=$(dpkg-query -W -f='${Version}' "$pkg")
+  if [[ "$version" != "$base" && "$version" != "$base+local1" ]]; then
+    echo "Reassess KDE bug 514194 for $pkg $version before building." >&2
+    exit 1
+  fi
+done
+(cd "$out/rollback" && apt-get download "${packages[@]/%/=$base}")
+image=ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+container=$(docker run -d "$image" sleep 7200)
+trap 'docker rm -f "$container" >/dev/null' EXIT
+docker exec -i "$container" bash -e <<'DEPS'
+export DEBIAN_FRONTEND=noninteractive
+sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+apt-get update --error-on=any
+apt-get -y --no-install-recommends build-dep kf6-kwallet
+apt-get install -y --no-install-recommends devscripts quilt ca-certificates curl dbus-daemon libsecret-tools
+install -d -o ubuntu /build
+install -d -m700 -o ubuntu /tmp/testrun
+DEPS
+docker exec -i -u ubuntu "$container" bash -e <<'BUILD'
+cd /build
+apt-get source kf6-kwallet=6.24.0-0ubuntu1
+curl -fsSL https://github.com/KDE/kwallet/commit/307db62637ac2ca78ff670d746433be9381a923b.diff -o kde.diff
+set -eu
+cd /build/kf6-kwallet-6.24.0
+echo "1fc020a1d950cb74d621882bce0f7440ac5f5cf3a8350c7daafc80717783f3da  ../kde.diff" | sha256sum -c -
+patch --dry-run --fuzz=0 -p1 < ../kde.diff
+cp ../kde.diff debian/patches/kde-514194.diff
+echo kde-514194.diff >> debian/patches/series
+export DEBFULLNAME="Local package builder" DEBEMAIL="builder@localhost.invalid"
+dch --newversion 6.24.0-0ubuntu1+local1 --distribution resolute "Backport KDE commit 307db62637ac2ca78ff670d746433be9381a923b for bug 514194."
+dpkg-buildpackage -b -us -uc -j4 > /build/build.log 2>&1 || { tail -30 /build/build.log; exit 1; }
+tail -8 /build/build.log
+cd obj-x86_64-linux-gnu
+export XDG_RUNTIME_DIR=/tmp/testrun QT_QPA_PLATFORM=offscreen
+dbus-run-session -- ctest -R '^fdo_secrets_test$' --timeout 60 --no-tests=error --output-on-failure
+BUILD
+files=()
+for pkg in "${packages[@]}"; do
+  arch=amd64
+  [[ "$pkg" != libkf6wallet-data ]] || arch=all
+  file="${pkg}_${base}+local1_${arch}.deb"
+  docker cp "$container:/build/$file" "$out/patched/"
+  files+=("$out/patched/$file")
+done
+apt-get -s --no-remove install "${files[@]}"

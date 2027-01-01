@@ -700,3 +700,40 @@ dotfiles apply --profile kubuntu-laptop --tags codex
 The apply intentionally disconnects the obsolete owner once, writes the native
 daemon preference, and restores the background connection. Reopen Desktop only
 after the apply completes.
+
+### Intermittent Bitwarden logout on Kubuntu 26.04
+
+If the desktop wallet is unlocked but Bitwarden reports an unreadable access
+token after a Secret Service error, check [KDE bug 514194](https://bugs.kde.org/show_bug.cgi?id=514194).
+An unlocked wallet alone does not verify every credential request. Avoid
+repeated logins while the error is active. A logout clears the Bitwarden PIN.
+
+For an affected amd64 desktop or laptop on Ubuntu's 6.24.0-0ubuntu1 packages,
+run `scripts/build-kwallet-514194` as your normal user with Docker available.
+It downloads rollback packages, builds the Ubuntu source with the
+[upstream fix](https://github.com/KDE/kwallet/commit/307db62637ac2ca78ff670d746433be9381a923b)
+inside a temporary container, runs the Secret Service tests and previews APT.
+Keep an independent local login available and save work before activating.
+Check that APT lists only the four wallet packages and no removals.
+From the repository root, install the tested packages with
+
+```bash
+cache="$HOME/.cache/dotfiles/kwallet-514194"
+sudo apt-get --no-remove --mark-auto install "$cache"/patched/*_6.24.0-0ubuntu1+local1_*.deb
+```
+
+Use `--mark-auto` only on systems where all four packages were automatic
+dependencies. Preserve any manual marks. No repository or package hold is
+needed. Prefer a newer Ubuntu package when available. To roll back this
+local build while it is installed, preview the following command with
+`-s` and confirm only those same four packages would be downgraded.
+
+```bash
+sudo apt-get --no-remove --mark-auto --allow-downgrades install "$cache"/rollback/*_6.24.0-0ubuntu1_*.deb
+```
+
+After installation or rollback, sign out of Plasma and back in with your
+Linux password when convenient to reload all wallet clients. Run
+`scripts/desktop-wallet`, unlock Bitwarden, quit it fully and reopen it.
+Check that the account is retained and that the SSH agent responds after
+unlock. A PIN must be set locally in Bitwarden after any full logout.
