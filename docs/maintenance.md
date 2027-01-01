@@ -1087,3 +1087,12 @@ accepts an explicit host. Mac Rex requires both computers and stops on a
 saved name conflict. Verify SSH host keys on a replacement before use.
 After a change reapply the file-manager configuration, check both Places
 and confirm the saved NoMachine recovery connection separately.
+
+## Dolphin image dimensions
+
+The Kubuntu desktop enables Baloo content indexing for Downloads and Pictures.
+This also indexes searchable document text in those folders. Run
+`dotfiles apply --profile kubuntu-desktop --tags dolphin-index` to restore
+these roots. Check `balooctl6 config list includeFolders` and
+`balooctl6 status`. Use `balooshow6 -x /path/to/photo.jpg` to confirm width
+and height. Open a new Dolphin window after enabling indexing.

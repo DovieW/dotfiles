@@ -2874,6 +2874,34 @@ def seed_screenshot_feedback(check: bool) -> int:
     return 1
 
 
+def configure_dolphin_index(check: bool) -> int:
+    """Dolphin needs Baloo content indexing for image dimensions."""
+    target = Path.home() / ".config/baloofilerc"
+    before = target.read_bytes() if target.exists() else b""
+    desired = kde_edit_values(before, {
+        ("Basic Settings", "Indexing-Enabled"): "true",
+        ("General", "only basic indexing"): "false",
+        ("General", "folders"): None,
+        ("General", "folders[$e]"): "$HOME/Downloads/,$HOME/Pictures/",
+    })
+    ctl = ["systemctl", "--user"]
+    unit = "kde-baloo.service"
+    enabled = run([*ctl, "is-enabled", "--quiet", unit], check=False).returncode == 0
+    active = run([*ctl, "is-active", "--quiet", unit], check=False).returncode == 0
+    changed = before != desired
+    if check:
+        return int(changed or not enabled or not active)
+    if changed:
+        if target.exists():
+            backup_paths([target])
+        atomic_bytes(target, desired, 0o600)
+    if not enabled:
+        run([*ctl, "enable", unit])
+    if changed or not active:
+        run([*ctl, "restart" if active else "start", unit])
+    return int(changed or not enabled or not active)
+
+
 def configure_workstation_keep_awake(check: bool) -> int:
     """Prevent suspend without overriding Plasma's idle lock."""
     unit = "workstation-keep-awake.service"
@@ -3960,6 +3988,8 @@ def apply_direct(
         )
         print(recovery.stdout, end="")
         changes += recovery.stdout.count("CHANGED ")
+    if features.get("dolphin_media_index") and selected("kde", "dolphin-index"):
+        changes += configure_dolphin_index(check)
     if features.get("workstation_keep_awake") and selected("power", "workstation-keep-awake"):
         changes += configure_workstation_keep_awake(check)
     if jetkvm_mirror and selected("display", "jetkvm-mirror"):

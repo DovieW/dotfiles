@@ -838,6 +838,7 @@
         - nvim
         - display
         - jetkvm-mirror
+        - dolphin-index
         - workstation-keep-awake
         - vscode
         - teams
